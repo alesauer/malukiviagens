@@ -3,9 +3,10 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-# Install build dependencies
+# Install build dependencies (força IPv4 para evitar timeouts DNS na VPS + cache BuildKit + npm ci)
 COPY package.json package-lock.json* bun.lock* ./
-RUN npm install --legacy-peer-deps
+RUN --mount=type=cache,target=/root/.npm \
+    NODE_OPTIONS="--dns-result-order=ipv4first" npm ci --legacy-peer-deps --no-audit --no-fund
 
 # Copy project files
 COPY . .

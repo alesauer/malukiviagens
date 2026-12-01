@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Camera, Images, ImagePlus, MapPin, Pencil, Sparkles, Trash2, Compass, Ticket, WalletCards, CheckSquare, FileText, PhoneCall, MessageSquare } from "lucide-react";
+import { ArrowLeft, Bed, Bus, Camera, Car, Images, ImagePlus, MapPin, Pencil, Plane, Shield, Sparkles, Trash2, Compass, Ticket, Utensils, WalletCards, CheckSquare, FileText, PhoneCall, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,6 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ItineraryTab } from "@/components/trip/ItineraryTab";
 import { ExpensesTab, ReservationsTab } from "@/components/trip/MoneyTabs";
+import { RESERVATION_KIND_ORDER, type ReservationKind } from "@/lib/reservation-fields";
 import { ChecklistTab, DocumentsTab, EmergencyTab } from "@/components/trip/OrganizeTabs";
 import { LocationFlagBadge, InlineFlagIcon, TripFlagTitle } from "@/components/trip/LocationFlagBadge";
 import { useFlagDetector } from "@/lib/flags";
@@ -52,7 +53,13 @@ export const Route = createFileRoute("/_authenticated/viagens/$id")({
 
 const TRIP_TABS = [
   { id: "roteiro", label: "Roteiro", icon: Compass },
-  { id: "reservas", label: "Reservas", icon: Ticket },
+  { id: "hospedagem", label: "Hospedagem", icon: Bed, reservationKind: "hospedagem" as ReservationKind },
+  { id: "voo", label: "Voo", icon: Plane, reservationKind: "voo" as ReservationKind },
+  { id: "onibus", label: "Ônibus / trem", icon: Bus, reservationKind: "onibus" as ReservationKind },
+  { id: "carro", label: "Aluguel de carro", icon: Car, reservationKind: "carro" as ReservationKind },
+  { id: "restaurante", label: "Restaurante", icon: Utensils, reservationKind: "restaurante" as ReservationKind },
+  { id: "ingresso", label: "Ingresso", icon: Ticket, reservationKind: "ingresso" as ReservationKind },
+  { id: "seguro", label: "Seguro-viagem", icon: Shield, reservationKind: "seguro" as ReservationKind },
   { id: "gastos", label: "Gastos", icon: WalletCards },
   { id: "checklist", label: "Checklist", fullLabel: "Checklist e malas", icon: CheckSquare },
   { id: "documentos", label: "Documentos", icon: FileText },
@@ -516,20 +523,29 @@ function TripPage() {
       </Dialog>
 
       <Tabs defaultValue="roteiro" className="w-full">
-        <TabsList className="grid h-auto w-full grid-cols-3 gap-1.5 rounded-2xl bg-secondary/80 p-1.5 md:flex md:flex-wrap md:justify-start md:gap-2">
+        <TabsList className="flex h-auto w-full justify-start gap-1.5 overflow-x-auto rounded-2xl bg-secondary/80 p-1.5 md:flex-wrap md:gap-2">
           {TRIP_TABS.map((tab) => {
             const Icon = tab.icon;
+            const count =
+              "reservationKind" in tab
+                ? reservations.filter((r) => r.kind === tab.reservationKind).length
+                : null;
             return (
               <TabsTrigger
                 key={tab.id}
                 value={tab.id}
-                className="flex h-[52px] sm:h-10 flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-xl px-2 py-1.5 text-[11px] sm:text-xs md:text-sm font-semibold transition-all data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-soft"
+                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs md:text-sm font-semibold transition-all data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-soft"
               >
                 <Icon className="size-4 shrink-0 text-primary" />
-                <span className="truncate leading-none">
+                <span className="whitespace-nowrap leading-none">
                   {tab.label}
                   {"fullLabel" in tab && <span className="hidden lg:inline"> e malas</span>}
                 </span>
+                {count !== null && count > 0 && (
+                  <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary leading-none">
+                    {count}
+                  </span>
+                )}
               </TabsTrigger>
             );
           })}
@@ -546,7 +562,17 @@ function TripPage() {
               category={trip.category}
             />
           </TabsContent>
-          <TabsContent value="reservas"><ReservationsTab tripId={id} familyId={fid} /></TabsContent>
+          {RESERVATION_KIND_ORDER.map((kind) => (
+            <TabsContent key={kind} value={kind}>
+              <ReservationsTab
+                tripId={id}
+                familyId={fid}
+                kind={kind}
+                tripStart={trip.start_date}
+                tripEnd={trip.end_date}
+              />
+            </TabsContent>
+          ))}
           <TabsContent value="gastos"><ExpensesTab tripId={id} familyId={fid} budget={Number(trip.budget)} /></TabsContent>
           <TabsContent value="checklist"><ChecklistTab tripId={id} familyId={fid} /></TabsContent>
           <TabsContent value="documentos"><DocumentsTab tripId={id} familyId={fid} /></TabsContent>

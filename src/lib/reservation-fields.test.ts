@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { applicableReservationValues, itineraryReservations, reservationFields } from "./reservation-fields";
+import {
+  HIDDEN_FROM_ITINERARY_TAG,
+  RESERVATION_KIND_ORDER,
+  applicableReservationValues,
+  cleanReservationNotes,
+  itineraryReservations,
+  reservationFields,
+} from "./reservation-fields";
 
 describe("reservation fields by type", () => {
   it("excludes travel insurance from the itinerary without removing other reservations or changing the source", () => {
@@ -25,5 +32,15 @@ describe("reservation fields by type", () => {
     expect(applicableReservationValues("hospedagem", values)).toEqual({ ...values, provider: "", confirmation_code: "" });
     expect(applicableReservationValues("voo", values)).toEqual({ ...values, address: "", maps_url: "" });
     expect(applicableReservationValues("restaurante", values)).toEqual({ ...values, provider: "", confirmation_code: "", ends_at: "" });
+  });
+  it("excludes reservations marked with HIDDEN_FROM_ITINERARY_TAG and strips the tag in cleanReservationNotes", () => {
+    const rows = [
+      { kind: "hospedagem", notes: `Check-in tardio ${HIDDEN_FROM_ITINERARY_TAG}` },
+      { kind: "voo", notes: "LA 3591" },
+    ];
+    expect(itineraryReservations(rows)).toHaveLength(1);
+    expect(itineraryReservations(rows)[0]?.kind).toBe("voo");
+    expect(cleanReservationNotes(rows[0]?.notes)).toBe("Check-in tardio");
+    expect(RESERVATION_KIND_ORDER).toHaveLength(7);
   });
 });

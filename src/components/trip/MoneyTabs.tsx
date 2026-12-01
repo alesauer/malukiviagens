@@ -1,25 +1,37 @@
 import { useState } from "react";
-import { Bed, Car, Bus, Plane, Ticket, Shield, Utensils, Trash2, Plus, MapPin, Paperclip } from "lucide-react";
+import { Bed, Car, Bus, Plane, Ticket, Shield, Utensils, Trash2, Plus, MapPin, Paperclip, CalendarPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useTripMutations, useTripRows } from "@/lib/trip-data";
-import { EXPENSE_CATEGORIES, RESERVATION_KINDS, brl, fmtDate } from "@/lib/format";
+import { EXPENSE_CATEGORIES, RESERVATION_KINDS, brl, fmtDate, fmtLongDay, tripDays } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { applicableReservationValues, reservationFields } from "@/lib/reservation-fields";
+import {
+  HIDDEN_FROM_ITINERARY_TAG,
+  applicableReservationValues,
+  cleanReservationNotes,
+  reservationFields,
+  type ReservationKind,
+} from "@/lib/reservation-fields";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
 
 type Props = { tripId: string; familyId?: string | undefined };
+type ReservationsTabProps = Props & {
+  kind?: ReservationKind;
+  tripStart?: string;
+  tripEnd?: string;
+};
 
 const kindIcon: Record<string, typeof Bed> = { hospedagem: Bed, voo: Plane, onibus: Bus, carro: Car, restaurante: Utensils, ingresso: Ticket, seguro: Shield };
 
-export function ReservationsTab({ tripId, familyId }: Props) {
+export function ReservationsTab({ tripId, familyId, kind, tripStart, tripEnd }: ReservationsTabProps) {
   const { data = [] } = useTripRows("reservations", tripId);
   const m = useTripMutations("reservations", tripId, familyId);
   const { data: docs = [] } = useTripRows("documents", tripId);
@@ -28,8 +40,25 @@ export function ReservationsTab({ tripId, familyId }: Props) {
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<PreviewDocument | null>(null);
-  const [f, setF] = useState({ kind: "hospedagem", title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
+  const activeKind = kind ?? "hospedagem";
+  const defaultFields = reservationFields(activeKind);
+  const [f, setF] = useState({ kind: activeKind, title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
+  const [addToItinerary, setAddToItinerary] = useState(defaultFields.defaultAddToItinerary);
+  const [itineraryDay, setItineraryDay] = useState("__from_start__");
   const fields = reservationFields(f.kind);
+  const days = tripStart && tripEnd ? tripDays(tripStart, tripEnd) : [];
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (nextOpen) {
+      const k = kind ?? "hospedagem";
+      const kf = reservationFields(k);
+      setF({ kind: k, title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
+      setAddToItinerary(kf.defaultAddToItinerary);
+      setItineraryDay("__from_start__");
+      setFiles([]);
+    }
+  }
 
   async function attach(reservationId: string, list: File[]) {
     if (!familyId) return;
@@ -57,27 +86,63 @@ export function ReservationsTab({ tripId, familyId }: Props) {
     if (!familyId) return;
     setSaving(true);
     const values = applicableReservationValues(f.kind, f);
+    // Marcamos com tag oculta para evitar duplicidade com a activity criada ou respeitar "Não adicionar ao roteiro"
+    const notesValue = HIDDEN_FROM_ITINERARY_TAG;
     const { data: row, error } = await supabase.from("reservations").insert({
       trip_id: tripId, family_id: familyId, kind: values.kind, title: values.title, provider: values.provider || null,
       starts_at: values.starts_at ? new Date(values.starts_at).toISOString() : null, ends_at: values.ends_at ? new Date(values.ends_at).toISOString() : null,
       confirmation_code: values.confirmation_code || null, cost: Number(values.cost || 0), address: values.address || null, maps_url: values.maps_url || null,
+      notes: notesValue,
     }).select("id").single();
     if (error) { toast.error(error.message); setSaving(false); return; }
     if (files.length) await attach(row.id, files);
+
+    if (addToItinerary) {
+      let actDate: string | null = null;
+      let actTime: string | null = null;
+      if (values.starts_at && values.starts_at.includes("T")) {
+        const [dPart, tPart] = values.starts_at.split("T");
+        actDate = dPart || null;
+        actTime = tPart ? `${tPart.slice(0, 5)}:00` : null;
+      }
+      if (itineraryDay === "__undated__") {
+        actDate = null;
+      } else if (itineraryDay !== "__from_start__") {
+        actDate = itineraryDay;
+      }
+      const noteParts = [
+        values.provider ? `${fields.provider}: ${values.provider}` : null,
+        values.confirmation_code ? `Cód. ${values.confirmation_code}` : null,
+      ].filter(Boolean);
+      const { error: actErr } = await supabase.from("activities").insert({
+        trip_id: tripId,
+        family_id: familyId,
+        title: values.title,
+        date: actDate,
+        time: actTime,
+        location: values.address || null,
+        estimated_cost: Number(values.cost || 0),
+        notes: noteParts.length ? noteParts.join(" · ") : null,
+      });
+      if (actErr) toast.error(`Salvo, mas falhou ao adicionar ao roteiro: ${actErr.message}`);
+      qc.invalidateQueries({ queryKey: ["activities", tripId] });
+    }
+
     qc.invalidateQueries({ queryKey: ["reservations", tripId] });
     setSaving(false); setOpen(false); setFiles([]);
-    setF({ ...f, title: "", provider: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
-    toast.success(f.starts_at ? "Reserva salva e adicionada ao roteiro" : "Reserva salva");
+    setF({ kind: kind ?? "hospedagem", title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
+    toast.success(addToItinerary ? `${fields.tabLabel} salvo e adicionado ao roteiro` : `${fields.tabLabel} salvo`);
   }
-  const sorted = [...data].sort((a, b) => (a.starts_at ?? "z").localeCompare(b.starts_at ?? "z"));
+  const filtered = kind ? data.filter((r) => r.kind === kind) : data;
+  const sorted = [...filtered].sort((a, b) => (a.starts_at ?? "z").localeCompare(b.starts_at ?? "z"));
 
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild><Button className="rounded-full"><Plus /> Nova reserva</Button></DialogTrigger>
+        <Dialog open={open} onOpenChange={handleOpenChange}>
+          <DialogTrigger asChild><Button className="rounded-full"><Plus /> {kind ? fields.buttonLabel : "Nova reserva"}</Button></DialogTrigger>
           <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
-            <DialogHeader><DialogTitle className="font-display text-xl sm:text-2xl">Nova reserva</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle className="font-display text-xl sm:text-2xl">{kind ? fields.modalTitle : "Nova reserva"}</DialogTitle></DialogHeader>
             <form
               className="space-y-3"
               onSubmit={(e) => {
@@ -85,10 +150,15 @@ export function ReservationsTab({ tripId, familyId }: Props) {
                 save();
               }}
             >
-              <Select value={f.kind} onValueChange={(v) => setF(applicableReservationValues(v, { ...f, kind: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{Object.entries(RESERVATION_KINDS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-              </Select>
+              {!kind && (
+                <Select value={f.kind} onValueChange={(v) => {
+                  setF(applicableReservationValues(v, { ...f, kind: v }));
+                  setAddToItinerary(reservationFields(v).defaultAddToItinerary);
+                }}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{Object.entries(RESERVATION_KINDS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
               <div className="space-y-1.5"><Label htmlFor="reservation-title">{fields.title}</Label><Input id="reservation-title" required placeholder={fields.placeholder} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
               {(fields.provider || fields.code) && <div className="grid gap-3 sm:grid-cols-2">
                 {fields.provider && <div className="space-y-1.5"><Label htmlFor="reservation-provider">{fields.provider}</Label><Input id="reservation-provider" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value })} /></div>}
@@ -108,12 +178,58 @@ export function ReservationsTab({ tripId, familyId }: Props) {
                 <Input type="file" multiple accept=".pdf,image/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
                 {files.length > 0 && <p className="text-xs text-muted-foreground">{files.length} arquivo(s) selecionado(s)</p>}
               </div>
-              <Button type="submit" disabled={saving} className="w-full rounded-full">{saving ? "Salvando…" : "Salvar reserva"}</Button>
+
+              {/* Pergunta explícita: Adicionar ao roteiro da viagem? */}
+              <div className="rounded-xl border border-border/70 bg-muted/40 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="add-to-itinerary" className="flex items-center gap-1.5 text-sm font-medium cursor-pointer">
+                      <CalendarPlus className="size-4 text-primary" />
+                      Adicionar ao roteiro da viagem?
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Inclui este item na programação diária ou em Ideias sem data.
+                    </p>
+                  </div>
+                  <Switch
+                    id="add-to-itinerary"
+                    checked={addToItinerary}
+                    onCheckedChange={setAddToItinerary}
+                  />
+                </div>
+                {addToItinerary && (
+                  <div className="space-y-1.5 pt-1 border-t border-border/50">
+                    <Label htmlFor="itinerary-day-select" className="text-xs">Dia no roteiro</Label>
+                    <Select value={itineraryDay} onValueChange={setItineraryDay}>
+                      <SelectTrigger id="itinerary-day-select" className="h-9 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__from_start__">
+                          {f.starts_at ? `Usar data informada (${f.starts_at.split("T")[0]})` : "Ideias sem data (se não houver data)"}
+                        </SelectItem>
+                        {days.map((day, idx) => (
+                          <SelectItem key={day} value={day}>
+                            Dia {idx + 1} · {fmtLongDay(day)}
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="__undated__">Ideias sem data definida</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+
+              <Button type="submit" disabled={saving} className="w-full rounded-full">{saving ? "Salvando…" : `Salvar ${fields.tabLabel.toLowerCase()}`}</Button>
             </form>
           </DialogContent>
         </Dialog>
       </div>
-      {sorted.length === 0 && <p className="rounded-2xl border border-dashed p-10 text-center text-muted-foreground">Hotéis, voos, carros e ingressos aparecem aqui em ordem.</p>}
+      {sorted.length === 0 && (
+        <p className="rounded-2xl border border-dashed p-10 text-center text-muted-foreground">
+          {kind ? `Nenhum registro de ${fields.tabLabel.toLowerCase()} cadastrado ainda.` : "Hotéis, voos, carros e ingressos aparecem aqui em ordem."}
+        </p>
+      )}
       {sorted.map((r) => {
         const Icon = kindIcon[r.kind] ?? Ticket;
         return (

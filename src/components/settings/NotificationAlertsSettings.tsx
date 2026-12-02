@@ -221,7 +221,7 @@ export function NotificationAlertsSettings({
 
   async function handleSendTestCustomAlert() {
     if (!family?.webhook_url) {
-      toast.error("Configure a URL do webhook em Integrações antes de testar.");
+      toast.error("Configure a Evolution API em Integrações antes de testar.");
       onNavigateToIntegrations?.();
       return;
     }
@@ -243,7 +243,7 @@ export function NotificationAlertsSettings({
       });
 
       if (res.ok) {
-        toast.success("Mensagem de teste enviada para o seu webhook!");
+        toast.success(res.message || "Mensagem de teste enviada no WhatsApp!");
       } else {
         toast.error(`Falha no teste: ${res.message}`);
       }
@@ -271,7 +271,7 @@ export function NotificationAlertsSettings({
               )}
             />
             <span className="font-medium text-foreground">
-              {isWebhookReady ? "Webhook n8n Conectado" : "Webhook Pendente"}
+              {isWebhookReady ? "Evolution API Conectada" : "WhatsApp Pendente"}
             </span>
             {!isWebhookReady && onNavigateToIntegrations && (
               <button

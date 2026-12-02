@@ -349,14 +349,14 @@ const DispatchWebhookSchema = z.object({
 });
 
 /**
- * Server function para disparar webhook real de uma viagem cadastrada ou atualizada
+ * Executa o disparo real do alerta de viagem usando o cliente Supabase fornecido
+ * (permite uso tanto por chamadas autenticadas quanto pelo worker automático em background).
  */
-export const dispatchTripWebhook = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => DispatchWebhookSchema.parse(d))
-  .handler(async ({ data, context }) => {
-    try {
-      const db = context.supabase;
+export async function executeTripAlertDispatch(
+  db: any,
+  data: z.infer<typeof DispatchWebhookSchema>
+): Promise<{ ok: boolean; status?: number; message: string }> {
+  try {
 
       // 1. Busca os dados da viagem usando o cliente autenticado
       const { data: trip, error: tripErr } = await db
@@ -547,7 +547,17 @@ export const dispatchTripWebhook = createServerFn({ method: "POST" })
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erro desconhecido";
-      console.error("[Webhook] Exceção ao enviar webhook:", err);
-      return { ok: false, message: `Falha no envio do webhook: ${msg}` };
+      console.error("[WhatsApp] Exceção ao enviar alerta:", err);
+      return { ok: false, message: `Falha no envio do alerta: ${msg}` };
     }
+}
+
+/**
+ * Server function para disparar alerta de uma viagem cadastrada ou atualizada
+ */
+export const dispatchTripWebhook = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => DispatchWebhookSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    return await executeTripAlertDispatch(context.supabase, data);
   });

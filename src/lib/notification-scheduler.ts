@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getServiceSupabase } from "@/lib/supabase-service";
 import { mergeNotificationSettings, type FamilyNotificationSettings } from "@/lib/notification-settings";
-import { dispatchTripWebhook } from "@/lib/webhook.functions";
+import { executeTripAlertDispatch } from "@/lib/webhook.functions";
 
 export interface AutomatedAlertsResult {
   ok: boolean;
@@ -131,12 +131,10 @@ export async function processAllAutomatedAlerts(
             result.skippedAlreadySent++;
           } else {
             try {
-              const dispatchRes = await dispatchTripWebhook({
-                data: {
-                  tripId: trip.id,
-                  event: "daily_schedule",
-                  targetDate: todayStr,
-                },
+              const dispatchRes = await executeTripAlertDispatch(clientDb, {
+                tripId: trip.id,
+                event: "daily_schedule",
+                targetDate: todayStr,
               });
 
               if (dispatchRes.ok) {
@@ -179,11 +177,9 @@ export async function processAllAutomatedAlerts(
               result.skippedAlreadySent++;
             } else {
               try {
-                const dispatchRes = await dispatchTripWebhook({
-                  data: {
-                    tripId: trip.id,
-                    event: "trip_reminder",
-                  },
+                const dispatchRes = await executeTripAlertDispatch(clientDb, {
+                  tripId: trip.id,
+                  event: "trip_reminder",
                 });
 
                 if (dispatchRes.ok) {

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { buildEvolutionSendTextUrl, formatEvolutionNumber, parseEvolutionEndpoint } from "./evolution";
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { buildEvolutionSendTextUrl, dispatchWhatsAppViaConfig, formatEvolutionNumber, parseEvolutionEndpoint } from "./evolution";
 import { buildTripWhatsAppMessage, getControlDataForEvent, type WebhookTripData } from "./webhook.functions";
 
 describe("webhook.functions.ts", () => {
@@ -137,6 +137,68 @@ describe("webhook.functions.ts", () => {
     expect(formatEvolutionNumber("(31) 99999-8888")).toBe("5531999998888");
     expect(formatEvolutionNumber("+55 11 98765-4321")).toBe("5511987654321");
     expect(formatEvolutionNumber("")).toBe("");
+  });
+
+  describe("dispatchWhatsAppViaConfig (Evolution API)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("sends POST with apikey header and { number, text } deduplicating phones", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ key: { id: "msg-1" } }), { status: 201 }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const res = await dispatchWhatsAppViaConfig({
+        url: "https://evo.sauer.pro.br/message/sendText/maluki",
+        secret: "minha-api-key",
+        recipients: [
+          { name: "Alice", phone: "(31) 99999-1111" },
+          { name: "Alice Duplicada", phone: "+55 31 99999-1111" },
+          { name: "Bob", phone: "11988882222" },
+          { name: "Sem Numero" },
+        ],
+        text: "Alerta de teste",
+      });
+
+      expect(res.ok).toBe(true);
+      expect(res.provider).toBe("evolution");
+      expect(res.sentCount).toBe(2);
+      expect(res.failedCount).toBe(0);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      const [firstUrl, firstInit] = fetchMock.mock.calls[0];
+      expect(firstUrl).toBe("https://evo.sauer.pro.br/message/sendText/maluki");
+      expect(firstInit.method).toBe("POST");
+      expect(firstInit.headers["apikey"]).toBe("minha-api-key");
+      expect(JSON.parse(firstInit.body)).toEqual({
+        number: "5531999991111",
+        text: "Alerta de teste",
+      });
+
+      const [, secondInit] = fetchMock.mock.calls[1];
+      expect(JSON.parse(secondInit.body)).toEqual({
+        number: "5511988882222",
+        text: "Alerta de teste",
+      });
+    });
+
+    it("returns error when no recipient has a valid phone", async () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      const res = await dispatchWhatsAppViaConfig({
+        url: "https://evo.sauer.pro.br/message/sendText/maluki",
+        secret: "minha-api-key",
+        recipients: [{ name: "Sem Telefone" }],
+        text: "Oi",
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.status).toBe(400);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });
 

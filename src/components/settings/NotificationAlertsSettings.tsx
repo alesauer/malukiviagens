@@ -19,6 +19,7 @@ import {
   Sliders,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -39,9 +40,10 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { testWebhookConnection } from "@/lib/webhook.functions";
+import { simulateTripAlert, testWebhookConnection } from "@/lib/webhook.functions";
+import { formatPhoneDisplay } from "@/lib/phone";
 import { runAutomatedAlertsJob } from "@/lib/notification-scheduler";
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -85,6 +87,7 @@ export function NotificationAlertsSettings({
 }: NotificationAlertsSettingsProps) {
   const qc = useQueryClient();
   const testWebhookFn = useServerFn(testWebhookConnection);
+  const simulateAlertFn = useServerFn(simulateTripAlert);
   const runAutoJob = useServerFn(runAutomatedAlertsJob);
 
   const [settings, setSettings] = useState<FamilyNotificationSettings>(
@@ -98,6 +101,66 @@ export function NotificationAlertsSettings({
   >("nova_viagem");
   const [testingSend, setTestingSend] = useState(false);
   const [openAccordions, setOpenAccordions] = useState<string[]>(["nova_viagem"]);
+
+  // Estados do Simulador de Envio de Alertas
+  const [simTripId, setSimTripId] = useState<string>("");
+  const [simEvent, setSimEvent] = useState<
+    "trip_created" | "daily_schedule" | "trip_reminder" | "trip_updated"
+  >("trip_created");
+  const [simDate, setSimDate] = useState<string>(() => new Date().toISOString().split("T")[0] || "");
+  const [simRecipientIds, setSimRecipientIds] = useState<Set<string>>(new Set());
+  const [simulating, setSimulating] = useState(false);
+  const [simResult, setSimResult] = useState<{
+    ok: boolean;
+    message: string;
+    previewText?: string;
+  } | null>(null);
+
+  const { data: familyTrips = [] } = useQuery({
+    queryKey: ["family_trips_for_alerts_sim", family?.id],
+    enabled: Boolean(family?.id),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("trips")
+        .select("id, title, main_destination, start_date, end_date")
+        .eq("family_id", family!.id)
+        .order("start_date", { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+  });
+
+  const { data: familyMembers = [] } = useQuery({
+    queryKey: ["family_members_for_alerts_sim", family?.id],
+    enabled: Boolean(family?.id),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("family_members")
+        .select("user_id, role, profiles(id, full_name, phone)")
+        .eq("family_id", family!.id);
+      if (error) throw error;
+      return (data || []).map((m: any) => ({
+        userId: m.user_id as string,
+        name: (m.profiles?.full_name as string) || "Membro da Família",
+        phone: (m.profiles?.phone as string | null) || null,
+      }));
+    },
+  });
+
+  useEffect(() => {
+    if (!simTripId && familyTrips.length > 0) {
+      setSimTripId(familyTrips[0].id);
+    }
+  }, [familyTrips, simTripId]);
+
+  useEffect(() => {
+    if (simRecipientIds.size === 0 && familyMembers.length > 0) {
+      const withPhone = familyMembers.filter((m) => Boolean(m.phone)).map((m) => m.userId);
+      if (withPhone.length > 0) {
+        setSimRecipientIds(new Set(withPhone));
+      }
+    }
+  }, [familyMembers]);
 
   useEffect(() => {
     if (family?.notification_settings) {
@@ -252,6 +315,67 @@ export function NotificationAlertsSettings({
       toast.error(msg);
     } finally {
       setTestingSend(false);
+    }
+  }
+
+  function toggleSimRecipient(userId: string) {
+    setSimRecipientIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) next.delete(userId);
+      else next.add(userId);
+      return next;
+    });
+  }
+
+  async function handleSimulateAlert() {
+    if (!simTripId) {
+      toast.error("Selecione uma viagem para simular o alerta.");
+      return;
+    }
+    if (simRecipientIds.size === 0) {
+      toast.error("Selecione pelo menos um membro destinatário.");
+      return;
+    }
+    if (!isWebhookReady) {
+      toast.error("Configure e ative a Evolution API em Integrações antes de simular.");
+      onNavigateToIntegrations?.();
+      return;
+    }
+
+    setSimulating(true);
+    setSimResult(null);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+
+      const res = await simulateAlertFn({
+        data: {
+          tripId: simTripId,
+          event: simEvent,
+          recipientUserIds: Array.from(simRecipientIds),
+          targetDate: simEvent === "daily_schedule" ? simDate : undefined,
+        },
+        headers,
+      });
+
+      setSimResult({
+        ok: res.ok,
+        message: res.message,
+        previewText: (res as any).previewText,
+      });
+
+      if (res.ok) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erro ao simular envio";
+      setSimResult({ ok: false, message: msg });
+      toast.error(msg);
+    } finally {
+      setSimulating(false);
     }
   }
 
@@ -926,6 +1050,197 @@ export function NotificationAlertsSettings({
                 )}
                 Enviar Teste Agora no WhatsApp
               </Button>
+            </CardContent>
+          </Card>
+
+          {/* Simulador de Envio por Viagem, Tipo e Destinatários */}
+          <Card className="rounded-3xl border-border/70 bg-card shadow-soft overflow-hidden">
+            <div className="flex items-center justify-between border-b border-border/50 bg-secondary/25 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Play className="size-4 text-primary" />
+                <span className="text-xs font-semibold text-foreground">
+                  Simular Envio de Alerta
+                </span>
+              </div>
+              <Badge variant="secondary" className="text-[10px]">
+                Disparo real
+              </Badge>
+            </div>
+
+            <CardContent className="p-3.5 space-y-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-muted-foreground">
+                  Viagem
+                </Label>
+                <Select value={simTripId} onValueChange={setSimTripId}>
+                  <SelectTrigger className="h-9 rounded-xl text-xs">
+                    <SelectValue placeholder="Selecione uma viagem..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {familyTrips.length === 0 ? (
+                      <SelectItem value="__none__" disabled>
+                        Nenhuma viagem cadastrada
+                      </SelectItem>
+                    ) : (
+                      familyTrips.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          {t.title} {t.main_destination ? `(${t.main_destination})` : ""}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className={cn("space-y-1", simEvent !== "daily_schedule" && "sm:col-span-2")}>
+                  <Label className="text-[11px] font-semibold text-muted-foreground">
+                    Tipo de alerta
+                  </Label>
+                  <Select
+                    value={simEvent}
+                    onValueChange={(v) =>
+                      setSimEvent(v as "trip_created" | "daily_schedule" | "trip_reminder" | "trip_updated")
+                    }
+                  >
+                    <SelectTrigger className="h-9 rounded-xl text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="trip_created">✈️ Nova viagem cadastrada</SelectItem>
+                      <SelectItem value="daily_schedule">📅 Programação do dia</SelectItem>
+                      <SelectItem value="trip_reminder">⏰ Lembrete de viagem</SelectItem>
+                      <SelectItem value="trip_updated">✏️ Atualização de viagem</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {simEvent === "daily_schedule" && (
+                  <div className="space-y-1">
+                    <Label className="text-[11px] font-semibold text-muted-foreground">
+                      Data do roteiro
+                    </Label>
+                    <Input
+                      type="date"
+                      value={simDate}
+                      onChange={(e) => setSimDate(e.target.value)}
+                      className="h-9 rounded-xl text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] font-semibold text-muted-foreground">
+                    Enviar para ({simRecipientIds.size} selecionado(s))
+                  </Label>
+                  {familyMembers.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSimRecipientIds(
+                            new Set(familyMembers.filter((m) => Boolean(m.phone)).map((m) => m.userId))
+                          )
+                        }
+                        className="text-[10px] font-medium text-primary hover:underline"
+                      >
+                        Todos c/ WhatsApp
+                      </button>
+                      <span className="text-muted-foreground text-[10px]">•</span>
+                      <button
+                        type="button"
+                        onClick={() => setSimRecipientIds(new Set())}
+                        className="text-[10px] font-medium text-muted-foreground hover:underline"
+                      >
+                        Limpar
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="max-h-36 overflow-y-auto space-y-1.5 rounded-xl border border-border/60 bg-secondary/20 p-2">
+                  {familyMembers.length === 0 ? (
+                    <p className="text-[11px] text-muted-foreground px-1 py-1">
+                      Nenhum membro encontrado.
+                    </p>
+                  ) : (
+                    familyMembers.map((member) => {
+                      const checked = simRecipientIds.has(member.userId);
+                      return (
+                        <div
+                          key={member.userId}
+                          onClick={() => toggleSimRecipient(member.userId)}
+                          className={cn(
+                            "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer transition-colors text-xs",
+                            checked
+                              ? "border-primary/50 bg-primary/5"
+                              : "border-border/50 bg-background/70 hover:bg-muted/40"
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => toggleSimRecipient(member.userId)}
+                            />
+                            <span className="font-medium truncate">{member.name}</span>
+                          </div>
+                          {member.phone ? (
+                            <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                              {formatPhoneDisplay(member.phone)}
+                            </span>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] text-amber-600 border-amber-500/30 shrink-0">
+                              Sem WhatsApp
+                            </Badge>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSimulateAlert}
+                disabled={simulating || !simTripId || simRecipientIds.size === 0 || !isWebhookReady}
+                className="w-full h-9 rounded-xl gap-2 text-xs font-semibold"
+              >
+                {simulating ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Send className="size-3.5" />
+                )}
+                {simulating ? "Simulando envio..." : "Simular Envio Agora"}
+              </Button>
+
+              {simResult && (
+                <div
+                  className={cn(
+                    "rounded-xl border p-2.5 text-[11px] space-y-1.5",
+                    simResult.ok
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                      : "border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-300"
+                  )}
+                >
+                  <p className="font-semibold flex items-center gap-1.5">
+                    {simResult.ok ? (
+                      <CheckCircle2 className="size-3.5 shrink-0" />
+                    ) : (
+                      <AlertCircle className="size-3.5 shrink-0" />
+                    )}
+                    {simResult.message}
+                  </p>
+                  {simResult.previewText && (
+                    <pre className="max-h-32 overflow-y-auto rounded-lg bg-background/80 p-2 font-sans whitespace-pre-wrap text-[11px] text-foreground border border-border/50">
+                      {simResult.previewText}
+                    </pre>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>

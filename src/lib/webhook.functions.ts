@@ -121,6 +121,7 @@ export function buildTripWhatsAppMessage({
   familyName,
   activities,
   date,
+  daysLeft,
   notificationSettings,
 }: {
   event: WebhookEventKind;
@@ -128,6 +129,7 @@ export function buildTripWhatsAppMessage({
   familyName: string;
   activities?: WebhookActivityItem[] | undefined;
   date?: string | undefined;
+  daysLeft?: number | undefined;
   notificationSettings?: FamilyNotificationSettings | null | undefined;
 }): string {
   if (notificationSettings) {
@@ -158,6 +160,7 @@ export function buildTripWhatsAppMessage({
       },
       activities: activities || [],
       date,
+      daysLeft,
     });
   }
 
@@ -560,4 +563,161 @@ export const dispatchTripWebhook = createServerFn({ method: "POST" })
   .validator((d: unknown) => DispatchWebhookSchema.parse(d))
   .handler(async ({ data, context }) => {
     return await executeTripAlertDispatch(context.supabase, data);
+  });
+
+const SimulateTripAlertSchema = z.object({
+  tripId: z.string().uuid(),
+  event: z.enum(["trip_created", "trip_updated", "trip_reminder", "daily_schedule"]),
+  recipientUserIds: z.array(z.string().uuid()).min(1, "Selecione pelo menos um membro."),
+  targetDate: z.string().optional(),
+});
+
+/**
+ * Server function para simular o envio de um alerta específico de uma viagem
+ * para os membros selecionados pelo usuário (ignora flags de ativação e histórico).
+ */
+export const simulateTripAlert = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => SimulateTripAlertSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    try {
+      const db = context.supabase;
+
+      const { data: trip, error: tripErr } = await db
+        .from("trips")
+        .select("*")
+        .eq("id", data.tripId)
+        .maybeSingle();
+
+      if (tripErr || !trip) {
+        return { ok: false, message: `Viagem não encontrada: ${tripErr?.message || "Registro não localizado"}` };
+      }
+
+      const { data: family, error: famErr } = await db
+        .from("families")
+        .select("id, name, webhook_url, webhook_enabled, webhook_secret, notification_settings")
+        .eq("id", trip.family_id)
+        .maybeSingle();
+
+      if (famErr || !family) {
+        return { ok: false, message: `Família não encontrada: ${famErr?.message || "Registro não localizado"}` };
+      }
+
+      if (!family.webhook_enabled || !family.webhook_url?.trim()) {
+        return {
+          ok: false,
+          message: "Configure e ative a Evolution API em Geral → Integrações antes de simular o envio.",
+        };
+      }
+
+      const { data: famMembers } = await db
+        .from("family_members")
+        .select("user_id")
+        .eq("family_id", family.id)
+        .in("user_id", data.recipientUserIds);
+
+      const allowedIds = (famMembers || []).map((m) => m.user_id);
+      if (allowedIds.length === 0) {
+        return { ok: false, message: "Nenhum dos destinatários selecionados pertence a esta família." };
+      }
+
+      const { data: profiles } = await db
+        .from("profiles")
+        .select("id, full_name, email, phone")
+        .in("id", allowedIds);
+
+      const recipients: WebhookRecipient[] = (profiles || []).map((p) => ({
+        name: p.full_name || "Membro da Família",
+        email: p.email || undefined,
+        phone: p.phone ? normalizeWhatsApp(p.phone) : undefined,
+      }));
+
+      const targetDate = data.targetDate?.trim() || new Date().toISOString().split("T")[0] || "";
+      let dailyActivities: WebhookActivityItem[] | undefined = undefined;
+
+      if (data.event === "daily_schedule") {
+        const { data: acts } = await db
+          .from("activities")
+          .select("title, time, location")
+          .eq("trip_id", trip.id)
+          .eq("date", targetDate)
+          .order("time", { ascending: true, nullsFirst: false });
+
+        dailyActivities = (acts || []).map((a) => ({
+          title: a.title,
+          time: a.time,
+          location: a.location,
+        }));
+      }
+
+      let daysCount: number | undefined = undefined;
+      let daysLeft: number | undefined = undefined;
+      try {
+        const start = new Date(trip.start_date + "T00:00:00Z");
+        const end = new Date(trip.end_date + "T00:00:00Z");
+        daysCount = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+
+        const today = new Date(new Date().toISOString().split("T")[0] + "T00:00:00Z");
+        daysLeft = Math.max(0, Math.round((start.getTime() - today.getTime()) / 86400000));
+      } catch {
+        // ignora datas inválidas
+      }
+
+      const tripData: WebhookTripData = {
+        id: trip.id,
+        title: trip.title,
+        destination: trip.main_destination || undefined,
+        start_date: trip.start_date,
+        end_date: trip.end_date,
+        category: trip.category || undefined,
+        budget: trip.budget || undefined,
+        days_count: daysCount,
+      };
+
+      const famNotif = family.notification_settings as unknown as FamilyNotificationSettings | null;
+      const control = getControlDataForEvent(data.event);
+      const formattedMessage = buildTripWhatsAppMessage({
+        event: data.event,
+        trip: tripData,
+        familyName: family.name,
+        activities: dailyActivities,
+        date: targetDate,
+        daysLeft,
+        notificationSettings: famNotif,
+      });
+
+      const payload: WebhookPayload = {
+        event: data.event,
+        message_type: control.type,
+        control,
+        timestamp: new Date().toISOString(),
+        family: { id: family.id, name: family.name },
+        trip: tripData,
+        recipients,
+        daily_activities: dailyActivities,
+        formatted_message: formattedMessage,
+        whatsapp_message: formattedMessage,
+        ...(data.event === "daily_schedule" ? { target_date: targetDate } : {}),
+      };
+
+      const dispatchResult = await dispatchWhatsAppViaConfig({
+        url: family.webhook_url.trim(),
+        secret: family.webhook_secret,
+        recipients,
+        text: formattedMessage,
+        fallbackPayload: payload,
+        timeoutMs: 10000,
+      });
+
+      return {
+        ok: dispatchResult.ok,
+        status: dispatchResult.status,
+        message: dispatchResult.message,
+        previewText: formattedMessage,
+        recipientsSent: recipients.filter((r) => Boolean(r.phone)).map((r) => r.name),
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erro desconhecido";
+      return { ok: false, message: `Falha ao simular envio: ${msg}` };
+    }
   });

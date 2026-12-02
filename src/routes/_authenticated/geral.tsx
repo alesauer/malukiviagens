@@ -29,6 +29,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { testAiConnection } from "@/lib/ai.functions";
+import { buildEvolutionSendTextUrl, formatEvolutionNumber, parseEvolutionEndpoint } from "@/lib/evolution";
 import { testWebhookConnection } from "@/lib/webhook.functions";
 import { NotificationAlertsSettings } from "@/components/settings/NotificationAlertsSettings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -80,11 +81,13 @@ function GeralPage() {
   const [testingDeepseek, setTestingDeepseek] = useState(false);
   const [testingOpenai, setTestingOpenai] = useState(false);
 
-  // Estados de Webhook & Integrações
-  const [webhookUrl, setWebhookUrl] = useState("");
+  // Estados de Integração Evolution API (WhatsApp Direto)
+  const [evoBaseUrl, setEvoBaseUrl] = useState("");
+  const [evoInstance, setEvoInstance] = useState("");
   const [webhookEnabled, setWebhookEnabled] = useState(false);
   const [webhookSecret, setWebhookSecret] = useState("");
   const [webhookEvents, setWebhookEvents] = useState<string[]>(["trip_created"]);
+  const [testPhone, setTestPhone] = useState("");
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
   const [savingWebhook, setSavingWebhook] = useState(false);
   const [testingWebhook, setTestingWebhook] = useState(false);
@@ -98,10 +101,15 @@ function GeralPage() {
       setOpenaiKey(family.openai_api_key || "");
       setAiProvider(family.ai_provider || "deepseek");
 
-      setWebhookUrl(family.webhook_url || "");
+      const parsed = parseEvolutionEndpoint(family.webhook_url);
+      setEvoBaseUrl(parsed.baseUrl || "");
+      setEvoInstance(parsed.instance || "");
       setWebhookEnabled(Boolean(family.webhook_enabled));
       setWebhookSecret(family.webhook_secret || "");
       setWebhookEvents(family.webhook_events || ["trip_created"]);
+      if (family.userPhone) {
+        setTestPhone((prev) => prev || family.userPhone || "");
+      }
     }
   }, [family]);
 
@@ -167,15 +175,23 @@ function GeralPage() {
     }
   }
 
+  const resolvedEvolutionUrl = buildEvolutionSendTextUrl(evoBaseUrl, evoInstance);
+
   async function handleSaveWebhook(e: React.FormEvent) {
     e.preventDefault();
     if (!family) return;
+
+    if ((evoBaseUrl.trim() || evoInstance.trim() || webhookEnabled) && !resolvedEvolutionUrl) {
+      toast.error("Informe a URL base da Evolution API e o nome da instância.");
+      return;
+    }
+
     setSavingWebhook(true);
     try {
       const { error } = await supabase
         .from("families")
         .update({
-          webhook_url: webhookUrl.trim() || null,
+          webhook_url: resolvedEvolutionUrl || null,
           webhook_enabled: webhookEnabled,
           webhook_secret: webhookSecret.trim() || null,
           webhook_events: webhookEvents,
@@ -188,18 +204,18 @@ function GeralPage() {
       }
 
       await qc.invalidateQueries({ queryKey: ["family"] });
-      toast.success("Configurações de Webhook salvas com sucesso!");
+      toast.success("Configurações da Evolution API salvas com sucesso!");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erro desconhecido";
-      toast.error(`Falha ao salvar webhook: ${msg}`);
+      toast.error(`Falha ao salvar integração: ${msg}`);
     } finally {
       setSavingWebhook(false);
     }
   }
 
   async function handleTestWebhook() {
-    if (!webhookUrl.trim()) {
-      toast.error("Informe a URL do webhook do n8n antes de testar.");
+    if (!resolvedEvolutionUrl) {
+      toast.error("Informe a URL base da Evolution API e a instância antes de testar.");
       return;
     }
     setTestingWebhook(true);
@@ -212,10 +228,11 @@ function GeralPage() {
 
       const result = await testWebhookFn({
         data: {
-          webhookUrl: webhookUrl.trim(),
+          webhookUrl: resolvedEvolutionUrl,
           webhookSecret: webhookSecret.trim() || undefined,
           familyName: family?.name,
           familyId: family?.id,
+          testPhone: testPhone.trim() || undefined,
         },
         headers,
       });
@@ -227,7 +244,7 @@ function GeralPage() {
         toast.error(result.message);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Falha ao enviar requisição de teste";
+      const msg = err instanceof Error ? err.message : "Falha ao enviar mensagem de teste";
       setTestResult({ ok: false, message: msg });
       toast.error(msg);
     } finally {
@@ -242,38 +259,9 @@ function GeralPage() {
   }
 
   const sampleJson = {
-    event: "trip_created",
-    message_type: "nova_viagem",
-    control: {
-      type: "nova_viagem",
-      action: "trip_created",
-      description: "Nova Viagem Cadastrada",
-      category: "viagem",
-      target_channel: "all",
-    },
-    timestamp: "2026-11-20T10:00:00.000Z",
-    family: {
-      id: family?.id || "familia-id",
-      name: family?.name || "Família Maluki",
-    },
-    trip: {
-      id: "trip-uuid-1234",
-      title: "Férias em Gramado ❄️",
-      destination: "Gramado, RS",
-      start_date: "2026-11-20",
-      end_date: "2026-11-25",
-      category: "Férias",
-      budget: 3500.0,
-      days_count: 6,
-    },
-    recipients: [
-      {
-        name: family?.userName || "Membro da Família",
-        email: family?.userEmail || "membro@email.com",
-        phone: family?.userPhone || "+5531999998888",
-      },
-    ],
-    formatted_message: `✈️ *Nova Viagem Planejada — ${family?.name || "Família Maluki"}*\n\n` +
+    number: formatEvolutionNumber(testPhone || family?.userPhone) || "5531999998888",
+    text:
+      `✈️ *Nova Viagem Planejada — ${family?.name || "Família Maluki"}*\n\n` +
       `Uma nova viagem foi cadastrada para a família!\n\n` +
       `🧳 *Férias em Gramado ❄️*\n` +
       `📍 *Destino:* Gramado, RS\n` +
@@ -550,9 +538,9 @@ function GeralPage() {
                       <Webhook className="size-5" />
                     </div>
                     <div>
-                      <CardTitle className="text-xl">Webhook & Alertas no n8n (WhatsApp)</CardTitle>
+                      <CardTitle className="text-xl">WhatsApp Direto (Evolution API)</CardTitle>
                       <CardDescription>
-                        Envie eventos de viagens em tempo real para seu workflow no n8n e dispare mensagens para o WhatsApp da família.
+                        Envie eventos de viagens e avisos da família diretamente para o WhatsApp via Evolution API, sem precisar do n8n.
                       </CardDescription>
                     </div>
                   </div>
@@ -579,50 +567,86 @@ function GeralPage() {
               </CardHeader>
 
               <CardContent className="space-y-6">
-                {/* URL do Webhook */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="webhook-url" className="text-sm font-semibold">
-                      URL do Endpoint Webhook (n8n)
-                    </Label>
-                    {webhookUrl.trim() ? (
-                      <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs">
-                        <CheckCircle2 className="size-3" /> Configurada
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="gap-1 border-muted text-muted-foreground text-xs">
-                        <AlertCircle className="size-3" /> Não configurada
-                      </Badge>
-                    )}
+                {/* URL da Evolution API + Instância */}
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="space-y-2 sm:col-span-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="evo-base-url" className="text-sm font-semibold">
+                        URL da Evolution API
+                      </Label>
+                      {resolvedEvolutionUrl ? (
+                        <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs">
+                          <CheckCircle2 className="size-3" /> Configurada
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="gap-1 border-muted text-muted-foreground text-xs">
+                          <AlertCircle className="size-3" /> Não configurada
+                        </Badge>
+                      )}
+                    </div>
+                    <Input
+                      id="evo-base-url"
+                      type="url"
+                      placeholder="https://evo.seudominio.com"
+                      value={evoBaseUrl}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const parsed = parseEvolutionEndpoint(val);
+                        if (parsed.isEvolution) {
+                          setEvoBaseUrl(parsed.baseUrl);
+                          if (!evoInstance.trim()) {
+                            setEvoInstance(parsed.instance);
+                          }
+                        } else {
+                          setEvoBaseUrl(val);
+                        }
+                      }}
+                      className="h-11 rounded-xl font-mono text-sm"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Informe a URL base do seu servidor Evolution API (sem barra no final).
+                    </p>
                   </div>
-                  <Input
-                    id="webhook-url"
-                    type="url"
-                    placeholder="https://seu-n8n.com/webhook/maluki-alertas"
-                    value={webhookUrl}
-                    onChange={(e) => setWebhookUrl(e.target.value)}
-                    className="h-11 rounded-xl font-mono text-sm"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Cole aqui a URL de produção do nó <strong>Webhook</strong> do seu fluxo no n8n (Método <code>POST</code>).
-                  </p>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="evo-instance" className="text-sm font-semibold">
+                      Nome da Instância
+                    </Label>
+                    <Input
+                      id="evo-instance"
+                      type="text"
+                      placeholder="maluki"
+                      value={evoInstance}
+                      onChange={(e) => setEvoInstance(e.target.value)}
+                      className="h-11 rounded-xl font-mono text-sm"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Instância conectada ao WhatsApp.
+                    </p>
+                  </div>
                 </div>
 
-                {/* Token Secreto / Secret */}
+                {resolvedEvolutionUrl && (
+                  <p className="rounded-xl border border-border/60 bg-muted/40 px-3 py-2 font-mono text-[11px] text-muted-foreground break-all">
+                    Endpoint de envio: <span className="text-foreground">{resolvedEvolutionUrl}</span>
+                  </p>
+                )}
+
+                {/* API Key da Evolution */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <Label htmlFor="webhook-secret" className="text-sm font-semibold">
-                      Segredo de Autenticação / Token (Opcional)
+                      API Key da Evolution
                     </Label>
                     <span className="text-xs text-muted-foreground">
-                      Header: <code>X-Webhook-Secret</code>
+                      Header: <code>apikey</code>
                     </span>
                   </div>
                   <div className="relative">
                     <Input
                       id="webhook-secret"
                       type={showWebhookSecret ? "text" : "password"}
-                      placeholder="Token secreto para validar a chamada no n8n..."
+                      placeholder="Cole aqui a global API Key ou token da instância..."
                       value={webhookSecret}
                       onChange={(e) => setWebhookSecret(e.target.value)}
                       className="h-11 pr-10 rounded-xl font-mono text-sm"
@@ -638,7 +662,7 @@ function GeralPage() {
                     </Button>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Se preenchido, o Maluki Viagens enviará este token nos headers <code>X-Webhook-Secret</code> e <code>Authorization: Bearer</code>.
+                    Enviada automaticamente no header <code>apikey</code> das requisições para a Evolution API.
                   </p>
                 </div>
 
@@ -758,33 +782,42 @@ function GeralPage() {
                         <Send className="size-4" />
                       </div>
                       <div>
-                        <h4 className="text-sm font-semibold text-foreground">Testar Disparo para o n8n</h4>
+                        <h4 className="text-sm font-semibold text-foreground">Testar Envio no WhatsApp</h4>
                         <p className="text-xs text-muted-foreground">
-                          Envia um payload JSON de exemplo com dados de teste para validar o seu workflow.
+                          Envia uma mensagem real de teste diretamente pela sua instância da Evolution API.
                         </p>
                       </div>
                     </div>
 
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={testingWebhook || !webhookUrl.trim()}
-                      onClick={handleTestWebhook}
-                      className="rounded-xl border-sky-300 bg-white hover:bg-sky-50 dark:bg-card dark:border-sky-800"
-                    >
-                      {testingWebhook ? (
-                        <>
-                          <Loader2 className="mr-1.5 size-3.5 animate-spin" />
-                          Enviando teste...
-                        </>
-                      ) : (
-                        <>
-                          <Send className="mr-1.5 size-3.5 text-sky-600 dark:text-sky-400" />
-                          Disparar teste agora
-                        </>
-                      )}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <Input
+                        type="tel"
+                        placeholder="WhatsApp (ex: 31999998888)"
+                        value={testPhone}
+                        onChange={(e) => setTestPhone(e.target.value)}
+                        className="h-9 w-full sm:w-48 rounded-xl font-mono text-xs bg-background"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={testingWebhook || !resolvedEvolutionUrl}
+                        onClick={handleTestWebhook}
+                        className="rounded-xl border-sky-300 bg-white hover:bg-sky-50 dark:bg-card dark:border-sky-800"
+                      >
+                        {testingWebhook ? (
+                          <>
+                            <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                            Enviando teste...
+                          </>
+                        ) : (
+                          <>
+                            <Send className="mr-1.5 size-3.5 text-sky-600 dark:text-sky-400" />
+                            Enviar teste agora
+                          </>
+                        )}
+                      </Button>
+                    </div>
                   </div>
 
                   {testResult && (
@@ -814,7 +847,7 @@ function GeralPage() {
                     <div className="flex items-center gap-2">
                       <MessageSquareCode className="size-4 text-primary" />
                       <span className="text-xs font-semibold text-foreground">
-                        Estrutura do JSON Enviado ao n8n
+                        Estrutura do JSON Enviado à Evolution API
                       </span>
                     </div>
                     <Button
@@ -837,7 +870,7 @@ function GeralPage() {
                   </div>
 
                   <p className="text-[11px] text-muted-foreground">
-                    O campo <code>formatted_message</code> já vem pronto com texto e formatação do WhatsApp para você plugar diretamente no seu nó do WhatsApp (Evolution API, Z-API, Baileys, etc.):
+                    Para cada membro da família com WhatsApp cadastrado, o Maluki Viagens envia um <code>POST</code> direto para <code>/message/sendText/{`{instancia}`}</code> com o header <code>apikey</code>:
                   </p>
 
                   <pre className="max-h-56 overflow-y-auto rounded-xl bg-slate-950 p-3 text-[11px] text-slate-200 font-mono leading-relaxed border border-slate-800">
@@ -845,15 +878,15 @@ function GeralPage() {
                   </pre>
                 </div>
 
-                {/* Dica de Configuração do n8n */}
+                {/* Dica de Configuração da Evolution API */}
                 <div className="flex items-start gap-3 rounded-2xl bg-primary/5 p-4 text-xs text-muted-foreground border border-primary/10">
                   <Smartphone className="size-5 shrink-0 text-primary mt-0.5" />
                   <div className="space-y-1">
-                    <p className="font-semibold text-foreground">Como configurar no n8n:</p>
+                    <p className="font-semibold text-foreground">Como configurar com a Evolution API:</p>
                     <ol className="list-decimal list-inside space-y-0.5 leading-relaxed">
-                      <li>Adicione um nó <strong>Webhook</strong> com método <strong>POST</strong> e path <code>maluki-alertas</code>.</li>
-                      <li>Copie a <strong>Production URL</strong> gerada no n8n e cole no campo acima.</li>
-                      <li>Adicione o nó da sua API de WhatsApp e passe o campo <code>{`{{ $json.body.formatted_message }}`}</code> como texto da mensagem.</li>
+                      <li>Informe a <strong>URL da Evolution API</strong> (ex: <code>https://evo.seudominio.com</code>) e o <strong>Nome da Instância</strong> conectada ao WhatsApp.</li>
+                      <li>Cole a <strong>API Key</strong> da Evolution para autenticar as requisições no header <code>apikey</code>.</li>
+                      <li>Garanta que os membros da família tenham o número de WhatsApp preenchido em <strong>Família</strong>.</li>
                     </ol>
                   </div>
                 </div>
@@ -873,7 +906,7 @@ function GeralPage() {
                     ) : (
                       <>
                         <Webhook className="mr-2 size-4" />
-                        Salvar configurações de Webhook
+                        Salvar integração Evolution API
                       </>
                     )}
                   </Button>

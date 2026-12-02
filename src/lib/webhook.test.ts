@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { buildEvolutionSendTextUrl, formatEvolutionNumber, parseEvolutionEndpoint } from "./evolution";
 import { buildTripWhatsAppMessage, getControlDataForEvent, type WebhookTripData } from "./webhook.functions";
 
 describe("webhook.functions.ts", () => {
@@ -65,7 +66,7 @@ describe("webhook.functions.ts", () => {
     expect(msg).toContain("Teste de Integração");
     expect(msg).toContain("Família Maluki");
     expect(msg).toContain("Gramado, RS");
-    expect(msg).toContain("n8n");
+    expect(msg).toContain("Evolution API");
     expect(msg).toContain("WhatsApp");
   });
 
@@ -116,6 +117,26 @@ describe("webhook.functions.ts", () => {
     expect(sampleRecipient.name).toBe("Carlos Eduardo");
     expect(sampleRecipient.email).toContain("@");
     expect(sampleRecipient.phone).toMatch(/^\+\d{12,13}$/);
+  });
+
+  it("parses and builds Evolution API sendText endpoints correctly", () => {
+    const built = buildEvolutionSendTextUrl("https://evo.sauer.pro.br/", "Maluki Viagens");
+    expect(built).toBe("https://evo.sauer.pro.br/message/sendText/Maluki%20Viagens");
+
+    const parsed = parseEvolutionEndpoint(built);
+    expect(parsed.isEvolution).toBe(true);
+    expect(parsed.baseUrl).toBe("https://evo.sauer.pro.br");
+    expect(parsed.instance).toBe("Maluki Viagens");
+
+    const nonEvo = parseEvolutionEndpoint("https://outro-servico.com/hook");
+    expect(nonEvo.isEvolution).toBe(false);
+    expect(nonEvo.baseUrl).toBe("https://outro-servico.com/hook");
+  });
+
+  it("formats phone numbers for Evolution API without plus sign", () => {
+    expect(formatEvolutionNumber("(31) 99999-8888")).toBe("5531999998888");
+    expect(formatEvolutionNumber("+55 11 98765-4321")).toBe("5511987654321");
+    expect(formatEvolutionNumber("")).toBe("");
   });
 });
 

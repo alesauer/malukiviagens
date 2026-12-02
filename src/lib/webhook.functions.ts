@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabase } from "@/integrations/supabase/client";
+import { dispatchWhatsAppViaConfig, parseEvolutionEndpoint } from "@/lib/evolution";
 import { normalizeWhatsApp } from "@/lib/phone";
 import {
   buildPersonalizedWhatsAppMessage,
@@ -175,11 +176,11 @@ export function buildTripWhatsAppMessage({
   if (event === "test") {
     return (
       `🔔 *Teste de Integração — Maluki Viagens*\n\n` +
-      `Olá! Este é um evento de teste enviado com sucesso pelo *Maluki Viagens* para o seu workflow no *n8n*.\n\n` +
+      `Olá! Este é um envio de teste direto do *Maluki Viagens* via *Evolution API* para o WhatsApp.\n\n` +
       `👨‍👩‍👧‍👦 *Família:* ${familyName}\n` +
       `📍 *Destino exemplo:* ${trip.destination || "Gramado, RS"}\n` +
       `📅 *Período exemplo:* ${periodStr}${daysText}\n\n` +
-      `✅ Sua automação no WhatsApp está pronta para receber os alertas de viagens!`
+      `✅ Sua integração com o WhatsApp está funcionando e pronta para enviar os alertas de viagens!`
     );
   }
 
@@ -242,14 +243,15 @@ export function buildTripWhatsAppMessage({
 }
 
 const TestWebhookSchema = z.object({
-  webhookUrl: z.string().url("A URL do webhook deve ser válida (iniciando com http:// ou https://)"),
+  webhookUrl: z.string().url("A URL deve ser válida (iniciando com http:// ou https://)"),
   webhookSecret: z.string().optional(),
   familyName: z.string().optional(),
   familyId: z.string().optional(),
+  testPhone: z.string().optional(),
 });
 
 /**
- * Server function para testar a conexão com o endpoint do n8n
+ * Server function para testar o envio direto para a Evolution API (ou webhook genérico)
  */
 export const testWebhookConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -272,8 +274,41 @@ export const testWebhookConnection = createServerFn({ method: "POST" })
 
     const userEmail = (context.claims?.email as string) || "viajante@malukiviagens.com";
     const userName = userEmail.split("@")[0] || "Viajante";
+    const parsedEndpoint = parseEvolutionEndpoint(data.webhookUrl);
+
+    let targetPhone = data.testPhone?.trim() || "";
+    if (parsedEndpoint.isEvolution && !targetPhone) {
+      const { data: profile } = await context.supabase
+        .from("profiles")
+        .select("phone")
+        .eq("id", context.user.id)
+        .maybeSingle();
+      targetPhone = profile?.phone || "";
+    }
+
+    if (parsedEndpoint.isEvolution && !normalizeWhatsApp(targetPhone)) {
+      return {
+        ok: false,
+        status: 400,
+        durationMs: Date.now() - startMs,
+        message: "Informe um número de WhatsApp para receber a mensagem de teste (ou cadastre seu telefone no perfil).",
+      };
+    }
 
     const control = getControlDataForEvent("test");
+    const formattedMessage = buildTripWhatsAppMessage({
+      event: "test",
+      trip: testTrip,
+      familyName,
+    });
+
+    const recipients: WebhookRecipient[] = [
+      {
+        name: userName,
+        email: userEmail,
+        phone: targetPhone ? normalizeWhatsApp(targetPhone) : "+5531999998888",
+      },
+    ];
 
     const payload: WebhookPayload = {
       event: "test",
@@ -285,77 +320,26 @@ export const testWebhookConnection = createServerFn({ method: "POST" })
         name: familyName,
       },
       trip: testTrip,
-      recipients: [
-        {
-          name: userName,
-          email: userEmail,
-          phone: "+5531999998888",
-        },
-      ],
-      formatted_message: buildTripWhatsAppMessage({
-        event: "test",
-        trip: testTrip,
-        familyName,
-      }),
+      recipients,
+      formatted_message: formattedMessage,
     };
 
-    try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        "User-Agent": "MalukiViagens-Webhook/1.0",
-      };
+    const result = await dispatchWhatsAppViaConfig({
+      url: data.webhookUrl,
+      secret: data.webhookSecret,
+      recipients,
+      text: formattedMessage,
+      fallbackPayload: payload,
+      timeoutMs: 10000,
+    });
 
-      if (data.webhookSecret?.trim()) {
-        headers["X-Webhook-Secret"] = data.webhookSecret.trim();
-        headers["Authorization"] = `Bearer ${data.webhookSecret.trim()}`;
-      }
-
-      const res = await fetch(data.webhookUrl.trim(), {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(10000),
-      });
-
-      const durationMs = Date.now() - startMs;
-
-      if (!res.ok) {
-        let detail = res.statusText || "";
-        try {
-          const bodyJson = await res.json();
-          if (bodyJson.hint) {
-            detail = bodyJson.hint;
-          } else if (bodyJson.message) {
-            detail = bodyJson.message;
-          }
-        } catch {
-          // não é JSON, mantém statusText
-        }
-
-        return {
-          ok: false,
-          status: res.status,
-          durationMs,
-          message: `O n8n respondeu com erro HTTP ${res.status}${detail ? `: ${detail}` : "."}`,
-        };
-      }
-
-      return {
-        ok: true,
-        status: res.status,
-        durationMs,
-        message: `Webhook recebido com sucesso pelo n8n! (HTTP ${res.status} em ${durationMs}ms)`,
-      };
-    } catch (err: unknown) {
-      const durationMs = Date.now() - startMs;
-      const msg = err instanceof Error ? err.message : "Erro desconhecido";
-      return {
-        ok: false,
-        status: 0,
-        durationMs,
-        message: `Falha ao conectar com a URL do webhook: ${msg}`,
-      };
-    }
+    const durationMs = Date.now() - startMs;
+    return {
+      ok: result.ok,
+      status: result.status,
+      durationMs,
+      message: result.ok ? `${result.message} (${durationMs}ms)` : result.message,
+    };
   });
 
 const DispatchWebhookSchema = z.object({
@@ -543,47 +527,24 @@ export const dispatchTripWebhook = createServerFn({ method: "POST" })
         ...(data.event === "daily_schedule" ? { target_date: targetDate } : {}),
       };
 
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        "User-Agent": "MalukiViagens-Webhook/1.0",
-      };
+      console.log(`[WhatsApp] Enviando evento "${data.event}" via "${family.webhook_url}" para ${recipients.length} destinatário(s).`);
 
-      if (family.webhook_secret?.trim()) {
-        headers["X-Webhook-Secret"] = family.webhook_secret.trim();
-        headers["Authorization"] = `Bearer ${family.webhook_secret.trim()}`;
-      }
-
-      console.log(`[Webhook] Enviando evento "${data.event}" para "${family.webhook_url}" com ${recipients.length} destinatários.`);
-
-      const res = await fetch(family.webhook_url.trim(), {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(8000),
+      const dispatchResult = await dispatchWhatsAppViaConfig({
+        url: family.webhook_url.trim(),
+        secret: family.webhook_secret,
+        recipients,
+        text: formattedMessage,
+        fallbackPayload: payload,
+        timeoutMs: 10000,
       });
 
-      const resText = await res.text().catch(() => "");
-      console.log(`[Webhook] Resposta n8n HTTP ${res.status}:`, resText);
+      console.log(`[WhatsApp] Resultado (${dispatchResult.provider}, HTTP ${dispatchResult.status}):`, dispatchResult.message);
 
-      if (!res.ok) {
-        let detail = res.statusText || "";
-        try {
-          const bodyJson = JSON.parse(resText);
-          if (bodyJson.hint) {
-            detail = bodyJson.hint;
-          } else if (bodyJson.message) {
-            detail = bodyJson.message;
-          }
-        } catch { }
-
-        return {
-          ok: false,
-          status: res.status,
-          message: `Erro ao enviar para n8n: HTTP ${res.status}${detail ? ` — ${detail}` : ""}`,
-        };
-      }
-
-      return { ok: true, status: res.status, message: "Webhook enviado com sucesso ao n8n!" };
+      return {
+        ok: dispatchResult.ok,
+        status: dispatchResult.status,
+        message: dispatchResult.message,
+      };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erro desconhecido";
       console.error("[Webhook] Exceção ao enviar webhook:", err);

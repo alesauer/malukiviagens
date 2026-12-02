@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import crypto from "node:crypto";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { dispatchWhatsAppViaConfig } from "@/lib/evolution";
 import { getServiceSupabase } from "@/lib/supabase-service";
 import { normalizeWhatsApp } from "@/lib/phone";
 
@@ -236,30 +237,25 @@ export const addFamilyMember = createServerFn({ method: "POST" })
         whatsapp_message: messageText,
       };
 
-      try {
-        const headers: Record<string, string> = {
-          "Content-Type": "application/json",
-          "User-Agent": "MalukiViagens-Webhook/1.0",
-        };
-        if (family.webhook_secret?.trim()) {
-          headers["X-Webhook-Secret"] = family.webhook_secret.trim();
-          headers["Authorization"] = `Bearer ${family.webhook_secret.trim()}`;
-        }
+      const dispatchResult = await dispatchWhatsAppViaConfig({
+        url: family.webhook_url.trim(),
+        secret: family.webhook_secret,
+        recipients: [
+          {
+            name: data.name.trim(),
+            email: normalizedEmail,
+            phone: normalizedPhone,
+          },
+        ],
+        text: messageText,
+        fallbackPayload: payload,
+        timeoutMs: 10000,
+      });
 
-        const res = await fetch(family.webhook_url.trim(), {
-          method: "POST",
-          headers,
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(10000),
-        });
-
-        if (res.ok) {
-          whatsappSent = true;
-        } else {
-          whatsappError = `Webhook retornou HTTP ${res.status}`;
-        }
-      } catch (err: unknown) {
-        whatsappError = err instanceof Error ? err.message : "Erro ao chamar webhook";
+      if (dispatchResult.ok) {
+        whatsappSent = true;
+      } else {
+        whatsappError = dispatchResult.message;
       }
     }
 
@@ -317,3 +313,4 @@ export const removeFamilyMember = createServerFn({ method: "POST" })
 
     return { ok: true };
   });
+

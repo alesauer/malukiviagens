@@ -25,13 +25,16 @@ import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/Do
 type Props = { tripId: string; familyId?: string | undefined };
 type ReservationsTabProps = Props & {
   kind?: ReservationKind;
+  kinds?: ReservationKind[];
+  sectionLabel?: string;
+  addLabel?: string;
   tripStart?: string;
   tripEnd?: string;
 };
 
 const kindIcon: Record<string, typeof Bed> = { hospedagem: Bed, voo: Plane, onibus: Bus, carro: Car, restaurante: Utensils, ingresso: Ticket, seguro: Shield };
 
-export function ReservationsTab({ tripId, familyId, kind, tripStart, tripEnd }: ReservationsTabProps) {
+export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, addLabel, tripStart, tripEnd }: ReservationsTabProps) {
   const { data = [] } = useTripRows("reservations", tripId);
   const m = useTripMutations("reservations", tripId, familyId);
   const { data: docs = [] } = useTripRows("documents", tripId);
@@ -40,9 +43,11 @@ export function ReservationsTab({ tripId, familyId, kind, tripStart, tripEnd }: 
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<PreviewDocument | null>(null);
-  const activeKind = kind ?? "hospedagem";
-  const defaultFields = reservationFields(activeKind);
-  const [f, setF] = useState({ kind: activeKind, title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
+  const allowedKinds = kinds && kinds.length > 0 ? kinds : kind ? [kind] : undefined;
+  const [kindFilter, setKindFilter] = useState<ReservationKind | "all">("all");
+  const initialKind: ReservationKind = allowedKinds?.[0] ?? "hospedagem";
+  const defaultFields = reservationFields(initialKind);
+  const [f, setF] = useState({ kind: initialKind, title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
   const [addToItinerary, setAddToItinerary] = useState(defaultFields.defaultAddToItinerary);
   const [itineraryDay, setItineraryDay] = useState("__from_start__");
   const fields = reservationFields(f.kind);
@@ -51,7 +56,10 @@ export function ReservationsTab({ tripId, familyId, kind, tripStart, tripEnd }: 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
     if (nextOpen) {
-      const k = kind ?? "hospedagem";
+      const k: ReservationKind =
+        kindFilter !== "all" && allowedKinds?.includes(kindFilter)
+          ? kindFilter
+          : allowedKinds?.[0] ?? "hospedagem";
       const kf = reservationFields(k);
       setF({ kind: k, title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
       setAddToItinerary(kf.defaultAddToItinerary);
@@ -130,19 +138,57 @@ export function ReservationsTab({ tripId, familyId, kind, tripStart, tripEnd }: 
 
     qc.invalidateQueries({ queryKey: ["reservations", tripId] });
     setSaving(false); setOpen(false); setFiles([]);
-    setF({ kind: kind ?? "hospedagem", title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
+    setF({ kind: initialKind, title: "", provider: "", starts_at: "", ends_at: "", confirmation_code: "", cost: "", address: "", maps_url: "" });
     toast.success(addToItinerary ? `${fields.tabLabel} salvo e adicionado ao roteiro` : `${fields.tabLabel} salvo`);
   }
-  const filtered = kind ? data.filter((r) => r.kind === kind) : data;
+  const bySection = allowedKinds ? data.filter((r) => allowedKinds.includes(r.kind as ReservationKind)) : data;
+  const filtered = kindFilter !== "all" ? bySection.filter((r) => r.kind === kindFilter) : bySection;
   const sorted = [...filtered].sort((a, b) => (a.starts_at ?? "z").localeCompare(b.starts_at ?? "z"));
+  const isSingleKind = allowedKinds?.length === 1;
+  const selectOptions = allowedKinds ?? (Object.keys(RESERVATION_KINDS) as ReservationKind[]);
+  const triggerText = addLabel ?? (isSingleKind ? reservationFields(allowedKinds[0]).buttonLabel : "Nova reserva");
+  const dialogHeaderText = isSingleKind ? reservationFields(allowedKinds[0]).modalTitle : addLabel ?? "Nova reserva";
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {allowedKinds && allowedKinds.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={kindFilter === "all" ? "default" : "outline"}
+              className="h-8 rounded-full text-xs"
+              onClick={() => setKindFilter("all")}
+            >
+              Todos ({bySection.length})
+            </Button>
+            {allowedKinds.map((k) => {
+              const Icon = kindIcon[k] ?? Ticket;
+              const cnt = bySection.filter((r) => r.kind === k).length;
+              return (
+                <Button
+                  key={k}
+                  type="button"
+                  size="sm"
+                  variant={kindFilter === k ? "default" : "outline"}
+                  className="h-8 rounded-full text-xs gap-1.5"
+                  onClick={() => setKindFilter(k)}
+                >
+                  <Icon className="size-3.5" />
+                  <span>{RESERVATION_KINDS[k]}</span>
+                  {cnt > 0 && <span className="opacity-75">({cnt})</span>}
+                </Button>
+              );
+            })}
+          </div>
+        ) : (
+          <div />
+        )}
         <Dialog open={open} onOpenChange={handleOpenChange}>
-          <DialogTrigger asChild><Button className="rounded-full"><Plus /> {kind ? fields.buttonLabel : "Nova reserva"}</Button></DialogTrigger>
+          <DialogTrigger asChild><Button className="rounded-full"><Plus /> {triggerText}</Button></DialogTrigger>
           <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
-            <DialogHeader><DialogTitle className="font-display text-xl sm:text-2xl">{kind ? fields.modalTitle : "Nova reserva"}</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle className="font-display text-xl sm:text-2xl">{dialogHeaderText}</DialogTitle></DialogHeader>
             <form
               className="space-y-3"
               onSubmit={(e) => {
@@ -150,13 +196,14 @@ export function ReservationsTab({ tripId, familyId, kind, tripStart, tripEnd }: 
                 save();
               }}
             >
-              {!kind && (
+              {!isSingleKind && (
                 <Select value={f.kind} onValueChange={(v) => {
-                  setF(applicableReservationValues(v, { ...f, kind: v }));
-                  setAddToItinerary(reservationFields(v).defaultAddToItinerary);
+                  const nextKind = v as ReservationKind;
+                  setF(applicableReservationValues(nextKind, { ...f, kind: nextKind }));
+                  setAddToItinerary(reservationFields(nextKind).defaultAddToItinerary);
                 }}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(RESERVATION_KINDS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
+                  <SelectContent>{selectOptions.map((k) => <SelectItem key={k} value={k}>{RESERVATION_KINDS[k]}</SelectItem>)}</SelectContent>
                 </Select>
               )}
               <div className="space-y-1.5"><Label htmlFor="reservation-title">{fields.title}</Label><Input id="reservation-title" required placeholder={fields.placeholder} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
@@ -227,7 +274,11 @@ export function ReservationsTab({ tripId, familyId, kind, tripStart, tripEnd }: 
       </div>
       {sorted.length === 0 && (
         <p className="rounded-2xl border border-dashed p-10 text-center text-muted-foreground">
-          {kind ? `Nenhum registro de ${fields.tabLabel.toLowerCase()} cadastrado ainda.` : "Hotéis, voos, carros e ingressos aparecem aqui em ordem."}
+          {sectionLabel
+            ? `Nenhum registro de ${sectionLabel.toLowerCase()} cadastrado ainda.`
+            : isSingleKind
+              ? `Nenhum registro de ${fields.tabLabel.toLowerCase()} cadastrado ainda.`
+              : "Hotéis, voos, carros e ingressos aparecem aqui em ordem."}
         </p>
       )}
       {sorted.map((r) => {

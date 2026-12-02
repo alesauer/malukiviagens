@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Bed, Bus, Camera, Car, Images, ImagePlus, MapPin, Pencil, Plane, Shield, Sparkles, Trash2, Compass, Ticket, Utensils, WalletCards, CheckSquare, FileText, PhoneCall, MessageSquare } from "lucide-react";
+import { ArrowLeft, Bed, Camera, Images, ImagePlus, MapPin, Pencil, Plane, Shield, Sparkles, Trash2, Compass, Ticket, Utensils, WalletCards, CheckSquare, FileText, PhoneCall, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,7 +29,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ItineraryTab } from "@/components/trip/ItineraryTab";
 import { ExpensesTab, ReservationsTab } from "@/components/trip/MoneyTabs";
-import { RESERVATION_KIND_ORDER, type ReservationKind } from "@/lib/reservation-fields";
+import { TRANSPORT_KINDS, type ReservationKind } from "@/lib/reservation-fields";
 import { ChecklistTab, DocumentsTab, EmergencyTab } from "@/components/trip/OrganizeTabs";
 import { LocationFlagBadge, InlineFlagIcon, TripFlagTitle } from "@/components/trip/LocationFlagBadge";
 import { useFlagDetector } from "@/lib/flags";
@@ -53,13 +53,11 @@ export const Route = createFileRoute("/_authenticated/viagens/$id")({
 
 const TRIP_TABS = [
   { id: "roteiro", label: "Roteiro", icon: Compass },
-  { id: "hospedagem", label: "Hospedagem", icon: Bed, reservationKind: "hospedagem" as ReservationKind },
-  { id: "voo", label: "Voo", icon: Plane, reservationKind: "voo" as ReservationKind },
-  { id: "onibus", label: "Ônibus / trem", icon: Bus, reservationKind: "onibus" as ReservationKind },
-  { id: "carro", label: "Aluguel de carro", icon: Car, reservationKind: "carro" as ReservationKind },
-  { id: "restaurante", label: "Restaurante", icon: Utensils, reservationKind: "restaurante" as ReservationKind },
-  { id: "ingresso", label: "Ingresso", icon: Ticket, reservationKind: "ingresso" as ReservationKind },
-  { id: "seguro", label: "Seguro-viagem", icon: Shield, reservationKind: "seguro" as ReservationKind },
+  { id: "hospedagem", label: "Hospedagem", icon: Bed, reservationKinds: ["hospedagem"] as ReservationKind[] },
+  { id: "transporte", label: "Transporte", icon: Plane, reservationKinds: TRANSPORT_KINDS },
+  { id: "restaurante", label: "Restaurante", icon: Utensils, reservationKinds: ["restaurante"] as ReservationKind[] },
+  { id: "ingresso", label: "Ingresso", icon: Ticket, reservationKinds: ["ingresso"] as ReservationKind[] },
+  { id: "seguro", label: "Seguro-viagem", icon: Shield, reservationKinds: ["seguro"] as ReservationKind[] },
   { id: "gastos", label: "Gastos", icon: WalletCards },
   { id: "checklist", label: "Checklist", fullLabel: "Checklist e malas", icon: CheckSquare },
   { id: "documentos", label: "Documentos", icon: FileText },
@@ -527,8 +525,8 @@ function TripPage() {
           {TRIP_TABS.map((tab) => {
             const Icon = tab.icon;
             const count =
-              "reservationKind" in tab
-                ? reservations.filter((r) => r.kind === tab.reservationKind).length
+              "reservationKinds" in tab
+                ? reservations.filter((r) => tab.reservationKinds.includes(r.kind as ReservationKind)).length
                 : null;
             return (
               <TabsTrigger
@@ -562,17 +560,29 @@ function TripPage() {
               category={trip.category}
             />
           </TabsContent>
-          {RESERVATION_KIND_ORDER.map((kind) => (
-            <TabsContent key={kind} value={kind}>
-              <ReservationsTab
-                tripId={id}
-                familyId={fid}
-                kind={kind}
-                tripStart={trip.start_date}
-                tripEnd={trip.end_date}
-              />
-            </TabsContent>
-          ))}
+          <TabsContent value="hospedagem">
+            <ReservationsTab tripId={id} familyId={fid} kind="hospedagem" tripStart={trip.start_date} tripEnd={trip.end_date} />
+          </TabsContent>
+          <TabsContent value="transporte">
+            <ReservationsTab
+              tripId={id}
+              familyId={fid}
+              kinds={TRANSPORT_KINDS}
+              sectionLabel="Transporte"
+              addLabel="Novo transporte"
+              tripStart={trip.start_date}
+              tripEnd={trip.end_date}
+            />
+          </TabsContent>
+          <TabsContent value="restaurante">
+            <ReservationsTab tripId={id} familyId={fid} kind="restaurante" tripStart={trip.start_date} tripEnd={trip.end_date} />
+          </TabsContent>
+          <TabsContent value="ingresso">
+            <ReservationsTab tripId={id} familyId={fid} kind="ingresso" tripStart={trip.start_date} tripEnd={trip.end_date} />
+          </TabsContent>
+          <TabsContent value="seguro">
+            <ReservationsTab tripId={id} familyId={fid} kind="seguro" tripStart={trip.start_date} tripEnd={trip.end_date} />
+          </TabsContent>
           <TabsContent value="gastos"><ExpensesTab tripId={id} familyId={fid} budget={Number(trip.budget)} /></TabsContent>
           <TabsContent value="checklist"><ChecklistTab tripId={id} familyId={fid} /></TabsContent>
           <TabsContent value="documentos"><DocumentsTab tripId={id} familyId={fid} /></TabsContent>

@@ -34,6 +34,8 @@ export const RESERVATION_KIND_ORDER: ReservationKind[] = [
   "seguro",
 ];
 
+export const TRANSPORT_KINDS: ReservationKind[] = ["voo", "onibus", "carro"];
+
 export const HIDDEN_FROM_ITINERARY_TAG = "[sem-roteiro]";
 
 export function cleanReservationNotes(notes: string | null | undefined): string {

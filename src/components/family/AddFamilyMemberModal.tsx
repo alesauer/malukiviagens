@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Check, Copy, KeyRound, Mail, MessageSquare, Phone, ShieldCheck, User, UserPlus } from "lucide-react";
+import { Calendar, Check, Copy, KeyRound, Mail, MapPin, MessageSquare, Phone, Plane, Search, ShieldCheck, User, UserPlus } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import {
   Dialog,
   DialogContent,
@@ -10,7 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -35,6 +39,7 @@ export function AddFamilyMemberModal({
   webhookEnabled,
   onAdded,
 }: AddFamilyMemberModalProps) {
+  const qc = useQueryClient();
   const runAddMember = useServerFn(addFamilyMember);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -42,6 +47,9 @@ export function AddFamilyMemberModal({
   const [role, setRole] = useState<"member" | "admin">("member");
   const [password, setPassword] = useState("");
   const [notifyWhatsApp, setNotifyWhatsApp] = useState(true);
+  const [allTripsAccess, setAllTripsAccess] = useState(true);
+  const [selectedTripIds, setSelectedTripIds] = useState<Set<string>>(new Set());
+  const [tripSearch, setTripSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [createdResult, setCreatedResult] = useState<{
     name: string;
@@ -51,6 +59,20 @@ export function AddFamilyMemberModal({
     whatsappError: string | null;
   } | null>(null);
 
+  const { data: trips = [], isLoading: tripsLoading } = useQuery({
+    queryKey: ["family_trips_for_access", familyId],
+    enabled: open && !!familyId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("trips")
+        .select("id, title, main_destination, start_date, end_date")
+        .eq("family_id", familyId)
+        .order("start_date", { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+  });
+
   function resetForm() {
     setName("");
     setEmail("");
@@ -58,8 +80,29 @@ export function AddFamilyMemberModal({
     setRole("member");
     setPassword("");
     setNotifyWhatsApp(true);
+    setAllTripsAccess(true);
+    setSelectedTripIds(new Set());
+    setTripSearch("");
     setCreatedResult(null);
   }
+
+  function handleToggleTrip(tripId: string) {
+    setSelectedTripIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(tripId)) next.delete(tripId);
+      else next.add(tripId);
+      return next;
+    });
+  }
+
+  const filteredTrips = trips.filter((t) => {
+    if (!tripSearch.trim()) return true;
+    const term = tripSearch.toLowerCase();
+    return (
+      t.title.toLowerCase().includes(term) ||
+      (t.main_destination && t.main_destination.toLowerCase().includes(term))
+    );
+  });
 
   function handleOpenChange(next: boolean) {
     if (!next) resetForm();
@@ -107,6 +150,9 @@ export function AddFamilyMemberModal({
       return;
     }
 
+    const effectiveAllTrips = role === "admin" ? true : allTripsAccess;
+    const effectiveAllowedIds = effectiveAllTrips ? [] : Array.from(selectedTripIds);
+
     setSaving(true);
     try {
       const res = await runAddMember({
@@ -118,9 +164,12 @@ export function AddFamilyMemberModal({
           role,
           password: password.trim() || undefined,
           notifyWhatsApp,
+          allTripsAccess: effectiveAllTrips,
+          allowedTripIds: effectiveAllowedIds,
         },
       });
 
+      await qc.invalidateQueries({ queryKey: ["trips"] });
       onAdded?.();
 
       if (res.whatsappSent) {
@@ -151,7 +200,7 @@ export function AddFamilyMemberModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
+      <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg sm:text-xl font-display">
             <UserPlus className="size-5 text-primary" />
@@ -279,6 +328,120 @@ export function AddFamilyMemberModal({
               </div>
             </div>
 
+            <div className="rounded-xl border border-border/70 bg-muted/30 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <Label htmlFor="add-member-all-trips" className="flex items-center gap-1.5 text-sm font-medium cursor-pointer">
+                    <Plane className="size-4 text-primary" />
+                    Participa de todas as viagens
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    {role === "admin"
+                      ? "Administradores sempre têm acesso a todas as viagens."
+                      : allTripsAccess
+                        ? "Terá acesso a todas as viagens atuais e futuras."
+                        : "Selecione abaixo apenas as viagens que este membro participa."}
+                  </p>
+                </div>
+                <Switch
+                  id="add-member-all-trips"
+                  checked={role === "admin" ? true : allTripsAccess}
+                  disabled={role === "admin"}
+                  onCheckedChange={setAllTripsAccess}
+                />
+              </div>
+
+              {role !== "admin" && !allTripsAccess && (
+                <div className="space-y-2 pt-1 border-t border-border/60">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-foreground">
+                      Viagens selecionadas
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="secondary" className="text-[11px]">
+                        {selectedTripIds.size} selecionada(s)
+                      </Badge>
+                      {trips.length > 0 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-[11px]"
+                          onClick={() => {
+                            if (selectedTripIds.size === trips.length) {
+                              setSelectedTripIds(new Set());
+                            } else {
+                              setSelectedTripIds(new Set(trips.map((t) => t.id)));
+                            }
+                          }}
+                        >
+                          {selectedTripIds.size === trips.length ? "Limpar" : "Todas"}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {trips.length > 4 && (
+                    <div className="relative">
+                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                      <Input
+                        placeholder="Buscar viagem..."
+                        value={tripSearch}
+                        onChange={(e) => setTripSearch(e.target.value)}
+                        className="h-8 pl-8 text-xs"
+                      />
+                    </div>
+                  )}
+
+                  {tripsLoading ? (
+                    <p className="text-xs text-muted-foreground py-2">Carregando viagens...</p>
+                  ) : filteredTrips.length === 0 ? (
+                    <p className="text-xs text-muted-foreground py-2">Nenhuma viagem encontrada.</p>
+                  ) : (
+                    <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                      {filteredTrips.map((trip) => {
+                        const checked = selectedTripIds.has(trip.id);
+                        return (
+                          <div
+                            key={trip.id}
+                            onClick={() => handleToggleTrip(trip.id)}
+                            className={`flex items-start gap-2.5 rounded-lg border p-2 cursor-pointer transition-colors ${
+                              checked
+                                ? "border-primary/50 bg-primary/5"
+                                : "border-border/60 bg-background/70 hover:bg-muted/50"
+                            }`}
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => handleToggleTrip(trip.id)}
+                              className="mt-0.5"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-medium text-foreground truncate">{trip.title}</p>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                                {trip.main_destination && (
+                                  <span className="inline-flex items-center gap-0.5 truncate">
+                                    <MapPin className="size-3 shrink-0" />
+                                    {trip.main_destination}
+                                  </span>
+                                )}
+                                {trip.start_date && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <Calendar className="size-3 shrink-0" />
+                                    {trip.start_date.split("-").reverse().join("/")}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="rounded-xl border border-border/70 bg-muted/40 p-3 flex items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <Label htmlFor="notify-member-wa" className="flex items-center gap-1.5 text-sm font-medium cursor-pointer">
@@ -287,8 +450,8 @@ export function AddFamilyMemberModal({
                 </Label>
                 <p className="text-[11px] text-muted-foreground">
                   {webhookEnabled
-                    ? "Envia mensagem de boas-vindas com o acesso pelo webhook."
-                    : "Ative o webhook em Geral → Integrações para enviar automaticamente."}
+                    ? "Envia boas-vindas com o acesso e as viagens participantes."
+                    : "Ative a integração em Geral → Integrações para enviar automaticamente."}
                 </p>
               </div>
               <Switch
@@ -313,3 +476,4 @@ export function AddFamilyMemberModal({
     </Dialog>
   );
 }
+

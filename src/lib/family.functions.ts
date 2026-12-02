@@ -14,7 +14,23 @@ const AddMemberSchema = z.object({
   role: z.enum(["admin", "member"]).default("member"),
   password: z.string().optional(),
   notifyWhatsApp: z.boolean().default(true),
+  allTripsAccess: z.boolean().default(true),
+  allowedTripIds: z.array(z.string().uuid()).default([]),
 });
+
+interface WelcomeTripInfo {
+  title: string;
+  main_destination?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+}
+
+function formatDateBr(iso?: string | null): string {
+  if (!iso) return "";
+  const parts = iso.split("-");
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
 
 const RemoveMemberSchema = z.object({
   familyId: z.string().uuid(),
@@ -28,6 +44,8 @@ function buildMemberWelcomeWhatsAppMessage({
   password,
   appUrl,
   isNewAccount,
+  allTripsAccess,
+  trips,
 }: {
   memberName: string;
   familyName: string;
@@ -35,6 +53,8 @@ function buildMemberWelcomeWhatsAppMessage({
   password?: string | null;
   appUrl: string;
   isNewAccount: boolean;
+  allTripsAccess: boolean;
+  trips: WelcomeTripInfo[];
 }): string {
   const lines = [
     `👋 *Bem-vindo(a) ao Maluki Viagens, ${memberName}!*`,
@@ -50,6 +70,33 @@ function buildMemberWelcomeWhatsAppMessage({
     lines.push(`_(Recomendamos alterar sua senha após o primeiro acesso.)_`);
   } else {
     lines.push(`_(Entre com a sua conta já cadastrada no app.)_`);
+  }
+
+  lines.push(``);
+  if (allTripsAccess) {
+    lines.push(`🧳 *Viagens liberadas:* Todas as viagens da família`);
+    if (trips.length > 0) {
+      for (const trip of trips) {
+        const dest = trip.main_destination ? ` — ${trip.main_destination}` : "";
+        const period =
+          trip.start_date && trip.end_date
+            ? ` (${formatDateBr(trip.start_date)} a ${formatDateBr(trip.end_date)})`
+            : "";
+        lines.push(`  • *${trip.title}*${dest}${period}`);
+      }
+    }
+  } else if (trips.length > 0) {
+    lines.push(`🧳 *Viagens que você está participando:*`);
+    for (const trip of trips) {
+      const dest = trip.main_destination ? ` — ${trip.main_destination}` : "";
+      const period =
+        trip.start_date && trip.end_date
+          ? ` (${formatDateBr(trip.start_date)} a ${formatDateBr(trip.end_date)})`
+          : "";
+      lines.push(`  • *${trip.title}*${dest}${period}`);
+    }
+  } else {
+    lines.push(`🧳 *Viagens:* Nenhuma viagem específica vinculada no momento.`);
   }
 
   lines.push(``, `✈️ Boas viagens em família!`);
@@ -94,6 +141,8 @@ export const addFamilyMember = createServerFn({ method: "POST" })
 
     const normalizedEmail = data.email.trim().toLowerCase();
     const normalizedPhone = data.phone?.trim() ? normalizeWhatsApp(data.phone) : null;
+    const effectiveAllTrips = data.role === "admin" ? true : data.allTripsAccess;
+    const effectiveAllowedTripIds = effectiveAllTrips ? [] : Array.from(new Set(data.allowedTripIds));
 
     // 3. Verifica se já existe usuário com esse e-mail
     let userId: string | null = null;
@@ -131,8 +180,8 @@ export const addFamilyMember = createServerFn({ method: "POST" })
         family_id: data.familyId,
         user_id: userId,
         role: data.role,
-        all_trips_access: true,
-        allowed_trip_ids: [],
+        all_trips_access: effectiveAllTrips,
+        allowed_trip_ids: effectiveAllowedTripIds,
       });
       if (insertMemErr) throw new Error(insertMemErr.message);
 
@@ -182,16 +231,38 @@ export const addFamilyMember = createServerFn({ method: "POST" })
 
       await serviceDb
         .from("family_members")
-        .update({ role: data.role, all_trips_access: true })
+        .update({
+          role: data.role,
+          all_trips_access: effectiveAllTrips,
+          allowed_trip_ids: effectiveAllowedTripIds,
+        })
         .eq("family_id", data.familyId)
         .eq("user_id", userId);
     }
 
-    // 4. Alerta por WhatsApp via webhook configurado
+    // 4. Alerta por WhatsApp via configuração da família (Evolution API / webhook)
     let whatsappSent = false;
     let whatsappError: string | null = null;
 
     if (data.notifyWhatsApp && normalizedPhone && family.webhook_enabled && family.webhook_url) {
+      let participatingTrips: WelcomeTripInfo[] = [];
+      if (effectiveAllTrips) {
+        const { data: famTrips } = await serviceDb
+          .from("trips")
+          .select("title, main_destination, start_date, end_date")
+          .eq("family_id", data.familyId)
+          .order("start_date", { ascending: true });
+        participatingTrips = famTrips || [];
+      } else if (effectiveAllowedTripIds.length > 0) {
+        const { data: selTrips } = await serviceDb
+          .from("trips")
+          .select("title, main_destination, start_date, end_date")
+          .eq("family_id", data.familyId)
+          .in("id", effectiveAllowedTripIds)
+          .order("start_date", { ascending: true });
+        participatingTrips = selTrips || [];
+      }
+
       const appUrl = (process.env["SITE_URL"] || "https://viagens.sauer.pro.br").replace(/\/+$/, "");
       const usedPassword = isNewAccount ? (data.password?.trim() || generatedPassword) : null;
       const messageText = buildMemberWelcomeWhatsAppMessage({
@@ -201,6 +272,8 @@ export const addFamilyMember = createServerFn({ method: "POST" })
         password: usedPassword,
         appUrl,
         isNewAccount,
+        allTripsAccess: effectiveAllTrips,
+        trips: participatingTrips,
       });
 
       const payload = {

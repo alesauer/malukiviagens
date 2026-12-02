@@ -1,0 +1,319 @@
+import { createServerFn } from "@tanstack/react-start";
+import crypto from "node:crypto";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { getServiceSupabase } from "@/lib/supabase-service";
+import { normalizeWhatsApp } from "@/lib/phone";
+
+const AddMemberSchema = z.object({
+  familyId: z.string().uuid(),
+  name: z.string().trim().min(1, "Informe o nome do membro."),
+  email: z.string().trim().email("Informe um e-mail válido."),
+  phone: z.string().optional(),
+  role: z.enum(["admin", "member"]).default("member"),
+  password: z.string().optional(),
+  notifyWhatsApp: z.boolean().default(true),
+});
+
+const RemoveMemberSchema = z.object({
+  familyId: z.string().uuid(),
+  targetUserId: z.string().uuid(),
+});
+
+function buildMemberWelcomeWhatsAppMessage({
+  memberName,
+  familyName,
+  email,
+  password,
+  appUrl,
+  isNewAccount,
+}: {
+  memberName: string;
+  familyName: string;
+  email: string;
+  password?: string | null;
+  appUrl: string;
+  isNewAccount: boolean;
+}): string {
+  const lines = [
+    `👋 *Bem-vindo(a) ao Maluki Viagens, ${memberName}!*`,
+    ``,
+    `Você foi adicionado(a) à família *${familyName}* para acompanhar roteiros, voos, reservas, documentos e checklists das viagens.`,
+    ``,
+    `🔗 *Acesse o app:* ${appUrl}/auth`,
+    `📧 *E-mail:* ${email}`,
+  ];
+
+  if (isNewAccount && password) {
+    lines.push(`🔑 *Senha inicial:* ${password}`);
+    lines.push(`_(Recomendamos alterar sua senha após o primeiro acesso.)_`);
+  } else {
+    lines.push(`_(Entre com a sua conta já cadastrada no app.)_`);
+  }
+
+  lines.push(``, `✈️ Boas viagens em família!`);
+  return lines.join("\n");
+}
+
+/**
+ * Server function para adicionar um novo membro (cria conta se não existir ou vincula existente)
+ * e envia alerta de boas-vindas por WhatsApp via webhook configurado.
+ */
+export const addFamilyMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => AddMemberSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const callerId = context.claims?.sub as string | undefined;
+    if (!callerId) throw new Error("Usuário não autenticado.");
+
+    const serviceDb = getServiceSupabase();
+
+    // 1. Verifica se o solicitante é admin da família
+    const { data: callerMember, error: callerErr } = await serviceDb
+      .from("family_members")
+      .select("role")
+      .eq("family_id", data.familyId)
+      .eq("user_id", callerId)
+      .maybeSingle();
+
+    if (callerErr || callerMember?.role !== "admin") {
+      throw new Error("Apenas administradores da família podem adicionar membros.");
+    }
+
+    // 2. Carrega dados da família e configuração de webhook
+    const { data: family, error: famErr } = await serviceDb
+      .from("families")
+      .select("id, name, invite_code, webhook_url, webhook_enabled, webhook_secret")
+      .eq("id", data.familyId)
+      .single();
+
+    if (famErr || !family) {
+      throw new Error("Família não encontrada.");
+    }
+
+    const normalizedEmail = data.email.trim().toLowerCase();
+    const normalizedPhone = data.phone?.trim() ? normalizeWhatsApp(data.phone) : null;
+
+    // 3. Verifica se já existe usuário com esse e-mail
+    let userId: string | null = null;
+    let isNewAccount = false;
+    let generatedPassword: string | null = null;
+
+    const { data: existingProfile } = await serviceDb
+      .from("profiles")
+      .select("id")
+      .ilike("email", normalizedEmail)
+      .maybeSingle();
+
+    if (existingProfile?.id) {
+      userId = existingProfile.id;
+    } else {
+      const { data: listed } = await serviceDb.auth.admin.listUsers({ perPage: 1000 });
+      const foundAuth = listed?.users?.find((u) => u.email?.toLowerCase() === normalizedEmail);
+      if (foundAuth?.id) userId = foundAuth.id;
+    }
+
+    if (userId) {
+      // Usuário já existe — verifica se já está na família
+      const { data: alreadyInFamily } = await serviceDb
+        .from("family_members")
+        .select("user_id")
+        .eq("family_id", data.familyId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (alreadyInFamily) {
+        throw new Error("Este e-mail já pertence a um membro desta família.");
+      }
+
+      const { error: insertMemErr } = await serviceDb.from("family_members").insert({
+        family_id: data.familyId,
+        user_id: userId,
+        role: data.role,
+        all_trips_access: true,
+        allowed_trip_ids: [],
+      });
+      if (insertMemErr) throw new Error(insertMemErr.message);
+
+      // Atualiza telefone/nome se informados
+      await serviceDb
+        .from("profiles")
+        .update({
+          full_name: data.name.trim(),
+          email: normalizedEmail,
+          ...(normalizedPhone ? { phone: normalizedPhone } : {}),
+        })
+        .eq("id", userId);
+    } else {
+      // Cria nova conta no Supabase Auth; o trigger handle_new_user cria profile e family_members
+      isNewAccount = true;
+      const customPw = data.password?.trim();
+      const finalPassword =
+        customPw && customPw.length >= 6
+          ? customPw
+          : `Maluki${crypto.randomBytes(3).toString("hex")}`;
+      generatedPassword = customPw && customPw.length >= 6 ? null : finalPassword;
+
+      const { data: created, error: createErr } = await serviceDb.auth.admin.createUser({
+        email: normalizedEmail,
+        password: finalPassword,
+        email_confirm: true,
+        user_metadata: {
+          full_name: data.name.trim(),
+          family_invite_code: family.invite_code,
+        },
+      });
+
+      if (createErr || !created.user) {
+        throw new Error(createErr?.message || "Erro ao criar usuário.");
+      }
+
+      userId = created.user.id;
+
+      await serviceDb
+        .from("profiles")
+        .update({
+          full_name: data.name.trim(),
+          email: normalizedEmail,
+          phone: normalizedPhone,
+        })
+        .eq("id", userId);
+
+      await serviceDb
+        .from("family_members")
+        .update({ role: data.role, all_trips_access: true })
+        .eq("family_id", data.familyId)
+        .eq("user_id", userId);
+    }
+
+    // 4. Alerta por WhatsApp via webhook configurado
+    let whatsappSent = false;
+    let whatsappError: string | null = null;
+
+    if (data.notifyWhatsApp && normalizedPhone && family.webhook_enabled && family.webhook_url) {
+      const appUrl = (process.env["SITE_URL"] || "https://viagens.sauer.pro.br").replace(/\/+$/, "");
+      const usedPassword = isNewAccount ? (data.password?.trim() || generatedPassword) : null;
+      const messageText = buildMemberWelcomeWhatsAppMessage({
+        memberName: data.name.trim(),
+        familyName: family.name,
+        email: normalizedEmail,
+        password: usedPassword,
+        appUrl,
+        isNewAccount,
+      });
+
+      const payload = {
+        event: "member_added",
+        message_type: "membro_adicionado",
+        control: {
+          type: "membro_adicionado",
+          action: "member_added",
+          description: "Novo Membro Adicionado à Família",
+          category: "sistema",
+          target_channel: "whatsapp",
+        },
+        timestamp: new Date().toISOString(),
+        family: {
+          id: family.id,
+          name: family.name,
+        },
+        member: {
+          id: userId,
+          name: data.name.trim(),
+          email: normalizedEmail,
+          phone: normalizedPhone,
+          role: data.role,
+          is_new_account: isNewAccount,
+        },
+        recipients: [
+          {
+            name: data.name.trim(),
+            email: normalizedEmail,
+            phone: normalizedPhone,
+          },
+        ],
+        formatted_message: messageText,
+        whatsapp_message: messageText,
+      };
+
+      try {
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          "User-Agent": "MalukiViagens-Webhook/1.0",
+        };
+        if (family.webhook_secret?.trim()) {
+          headers["X-Webhook-Secret"] = family.webhook_secret.trim();
+          headers["Authorization"] = `Bearer ${family.webhook_secret.trim()}`;
+        }
+
+        const res = await fetch(family.webhook_url.trim(), {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(10000),
+        });
+
+        if (res.ok) {
+          whatsappSent = true;
+        } else {
+          whatsappError = `Webhook retornou HTTP ${res.status}`;
+        }
+      } catch (err: unknown) {
+        whatsappError = err instanceof Error ? err.message : "Erro ao chamar webhook";
+      }
+    }
+
+    return {
+      ok: true,
+      userId,
+      isNewAccount,
+      generatedPassword,
+      whatsappSent,
+      whatsappError,
+    };
+  });
+
+/**
+ * Server function para remover um membro da família (admin ou o próprio membro saindo),
+ * impedindo a remoção do último administrador.
+ */
+export const removeFamilyMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => RemoveMemberSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const callerId = context.claims?.sub as string | undefined;
+    if (!callerId) throw new Error("Usuário não autenticado.");
+
+    const serviceDb = getServiceSupabase();
+
+    const { data: members, error: listErr } = await serviceDb
+      .from("family_members")
+      .select("user_id, role")
+      .eq("family_id", data.familyId);
+
+    if (listErr) throw new Error(listErr.message);
+
+    const caller = members?.find((m) => m.user_id === callerId);
+    const target = members?.find((m) => m.user_id === data.targetUserId);
+
+    if (!caller) throw new Error("Você não pertence a esta família.");
+    if (!target) throw new Error("Membro não encontrado na família.");
+    if (caller.role !== "admin" && callerId !== data.targetUserId) {
+      throw new Error("Apenas administradores podem remover outros membros.");
+    }
+
+    const adminCount = (members || []).filter((m) => m.role === "admin").length;
+    if (target.role === "admin" && adminCount <= 1) {
+      throw new Error("Não é possível remover o único administrador da família.");
+    }
+
+    const { error: delErr } = await serviceDb
+      .from("family_members")
+      .delete()
+      .eq("family_id", data.familyId)
+      .eq("user_id", data.targetUserId);
+
+    if (delErr) throw new Error(delErr.message);
+
+    return { ok: true };
+  });

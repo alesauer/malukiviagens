@@ -1,15 +1,28 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Copy, Crown, Plane, CheckCircle2, ShieldCheck, Users, MessageSquare, Mail, Phone, Pencil } from "lucide-react";
+import { Copy, Crown, Plane, CheckCircle2, ShieldCheck, Users, MessageSquare, Mail, Phone, Pencil, UserPlus, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
+import { removeFamilyMember } from "@/lib/family.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { MemberTripAccessModal, type MemberAccessData } from "@/components/family/MemberTripAccessModal";
 import { EditMemberContactModal, type MemberContactData } from "@/components/family/EditMemberContactModal";
+import { AddFamilyMemberModal } from "@/components/family/AddFamilyMemberModal";
 import { formatPhoneDisplay } from "@/lib/phone";
 
 export const Route = createFileRoute("/_authenticated/familia")({
@@ -35,6 +48,10 @@ function FamilyPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedContact, setSelectedContact] = useState<MemberContactData | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [memberToRemove, setMemberToRemove] = useState<{ userId: string; name: string; isSelf: boolean } | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const runRemoveMember = useServerFn(removeFamilyMember);
 
   const { data: members = [] } = useQuery({
     queryKey: ["members", family?.id],
@@ -158,18 +175,31 @@ function FamilyPage() {
 
       {/* Membros e Permissões de Viagem */}
       <section className="rounded-2xl border bg-card p-4 sm:p-6 shadow-soft space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg sm:text-xl font-semibold">Membros da Família</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
               {family.role === "admin"
-                ? "Como administrador, você pode gerenciar contatos e definir as viagens que cada membro acessa."
+                ? "Como administrador, você pode adicionar, editar, remover membros e definir as viagens que cada um acessa."
                 : "Membros da família, dados de contato e viagens vinculadas."}
             </p>
           </div>
-          <Badge variant="outline" className="text-xs">
-            {members.length} {members.length === 1 ? "membro" : "membros"}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="text-xs">
+              {members.length} {members.length === 1 ? "membro" : "membros"}
+            </Badge>
+            {family.role === "admin" && (
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-full gap-1.5 h-8 text-xs"
+                onClick={() => setAddMemberOpen(true)}
+              >
+                <UserPlus className="size-3.5" />
+                <span>Novo membro</span>
+              </Button>
+            )}
+          </div>
         </div>
 
         <ul className="divide-y divide-border/60">
@@ -275,6 +305,28 @@ function FamilyPage() {
                     <span>Viagens</span>
                   </Button>
                 )}
+
+                {/* Botão para excluir membro (admin) ou sair da família */}
+                {((family.role === "admin" && m.user_id !== family.userId) ||
+                  (family.role !== "admin" && m.user_id === family.userId)) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
+                    aria-label={m.user_id === family.userId ? "Sair da família" : `Remover ${m.name}`}
+                    title={m.user_id === family.userId ? "Sair da família" : "Remover membro"}
+                    onClick={() =>
+                      setMemberToRemove({
+                        userId: m.user_id,
+                        name: m.name,
+                        isSelf: m.user_id === family.userId,
+                      })
+                    }
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                )}
               </div>
             </li>
           ))}
@@ -321,6 +373,66 @@ function FamilyPage() {
           qc.invalidateQueries({ queryKey: ["family"] });
         }}
       />
+
+      {/* Modal para adicionar novo membro com alerta WhatsApp */}
+      <AddFamilyMemberModal
+        open={addMemberOpen}
+        onOpenChange={setAddMemberOpen}
+        familyId={family.id}
+        familyName={family.name}
+        webhookEnabled={Boolean(family.webhook_enabled && family.webhook_url)}
+        onAdded={() => {
+          qc.invalidateQueries({ queryKey: ["members", family.id] });
+          qc.invalidateQueries({ queryKey: ["family"] });
+        }}
+      />
+
+      {/* Modal de confirmação para remover membro */}
+      <AlertDialog open={!!memberToRemove} onOpenChange={(open) => !open && setMemberToRemove(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {memberToRemove?.isSelf ? "Sair desta família?" : "Remover membro da família?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {memberToRemove?.isSelf
+                ? `Você perderá o acesso às viagens e documentos de "${family.name}".`
+                : `"${memberToRemove?.name}" perderá acesso às viagens, reservas e documentos de "${family.name}".`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={removing}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={async (e) => {
+                e.preventDefault();
+                if (!memberToRemove) return;
+                setRemoving(true);
+                try {
+                  await runRemoveMember({
+                    data: { familyId: family.id, targetUserId: memberToRemove.userId },
+                  });
+                  toast.success(
+                    memberToRemove.isSelf
+                      ? "Você saiu da família."
+                      : `${memberToRemove.name} removido(a) da família.`
+                  );
+                  setMemberToRemove(null);
+                  qc.invalidateQueries({ queryKey: ["members", family.id] });
+                  qc.invalidateQueries({ queryKey: ["family"] });
+                } catch (err: unknown) {
+                  toast.error(err instanceof Error ? err.message : "Erro ao remover membro.");
+                } finally {
+                  setRemoving(false);
+                }
+              }}
+            >
+              {removing ? "Removendo…" : memberToRemove?.isSelf ? "Sair da família" : "Remover membro"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

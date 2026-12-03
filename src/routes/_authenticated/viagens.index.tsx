@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Images, MapPin, Plus, Plane, Sparkles } from "lucide-react";
+import { Images, MapPin, Plus, Plane, Sparkles, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { CATEGORIES, brl, daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
@@ -21,6 +21,14 @@ import { LocationFlagBadge, InlineFlagIcon, TripFlagTitle } from "@/components/t
 import { createDefaultTripChecklist } from "@/lib/checklist-template";
 import { TripWeatherPreview } from "@/components/trip/TripWeatherPreview";
 import { dispatchTripWebhook } from "@/lib/webhook.functions";
+import {
+  addDaysToIso,
+  buildTripDescriptionWithDestinations,
+  createEmptyDestination,
+  diffDaysIso,
+  formatDestinationsSummary,
+  type TripDestinationDraft,
+} from "@/lib/trip-destinations";
 
 export const Route = createFileRoute("/_authenticated/viagens/")({
   head: () => ({
@@ -225,7 +233,6 @@ function NewTripDialog() {
   const [autoChecklist, setAutoChecklist] = useState(true);
   const [form, setForm] = useState({
     title: "",
-    main_destination: "",
     start_date: "",
     end_date: "",
     category: "ferias",
@@ -233,27 +240,77 @@ function NewTripDialog() {
     description: "",
     photos_url: "",
   });
+  const [destinations, setDestinations] = useState<TripDestinationDraft[]>(() => [createEmptyDestination()]);
 
-  const { flag, loading: flagLoading } = useFlagDetector(form.title, form.main_destination);
+  const combinedDestinations = formatDestinationsSummary(destinations);
+  const firstDestination = destinations.find((d) => d.name.trim())?.name.trim() || "";
+
+  const { flag, loading: flagLoading } = useFlagDetector(form.title, combinedDestinations);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [k]: e.target.value });
+
+  function updateDestination(destId: string, patch: Partial<TripDestinationDraft>) {
+    setDestinations((prev) =>
+      prev.map((d) => {
+        if (d.id !== destId) return d;
+        const next = { ...d, ...patch };
+        if ("days" in patch && next.start_date) {
+          const daysNum = Number(patch.days);
+          if (Number.isFinite(daysNum) && daysNum > 0) {
+            next.end_date = addDaysToIso(next.start_date, daysNum);
+          }
+        } else if (("start_date" in patch || "end_date" in patch) && next.start_date && next.end_date) {
+          const diff = diffDaysIso(next.start_date, next.end_date);
+          if (diff !== null) {
+            next.days = String(diff);
+          }
+        }
+        return next;
+      }),
+    );
+  }
+
+  function addDestinationRow() {
+    setDestinations((prev) => {
+      const last = prev[prev.length - 1];
+      const nextStart = last?.end_date || form.start_date || "";
+      return [...prev, createEmptyDestination(nextStart)];
+    });
+  }
+
+  function removeDestinationRow(destId: string) {
+    setDestinations((prev) => (prev.length > 1 ? prev.filter((d) => d.id !== destId) : prev));
+  }
 
   const create = useMutation({
     mutationFn: async () => {
       if (!family) throw new Error("Família não carregada");
       if (form.end_date < form.start_date) throw new Error("A volta precisa ser depois da ida");
+      for (const d of destinations) {
+        if (d.start_date && d.end_date && d.end_date < d.start_date) {
+          throw new Error(`No destino "${d.name || "sem nome"}", a saída precisa ser depois da chegada`);
+        }
+      }
       let cover_path: string | null = null;
       if (coverFile) {
         cover_path = `${family.id}/covers/${crypto.randomUUID()}-${coverFile.name.replace(/[^\w.-]/g, "_")}`;
         const up = await supabase.storage.from("documents").upload(cover_path, coverFile, { contentType: coverFile.type });
         if (up.error) throw up.error;
       }
+      const mainDestinationValue = formatDestinationsSummary(destinations) || null;
+      const descriptionValue = buildTripDescriptionWithDestinations(form.description, destinations) || null;
+
       const { data, error } = await supabase
         .from("trips")
         .insert({
-          ...form,
+          title: form.title,
+          main_destination: mainDestinationValue,
+          start_date: form.start_date,
+          end_date: form.end_date,
+          category: form.category,
           budget: Number(form.budget || 0),
+          description: descriptionValue,
           photos_url: form.photos_url.trim() || null,
           cover_path,
           family_id: family.id,
@@ -268,7 +325,7 @@ function NewTripDialog() {
         try {
           await createDefaultTripChecklist(data.id, family.id, {
             title: form.title,
-            destination: form.main_destination,
+            destination: mainDestinationValue || "",
             category: form.category,
           });
         } catch (err) {
@@ -284,7 +341,6 @@ function NewTripDialog() {
       setCoverFile(null);
       setForm({
         title: "",
-        main_destination: "",
         start_date: "",
         end_date: "",
         category: "ferias",
@@ -292,6 +348,7 @@ function NewTripDialog() {
         description: "",
         photos_url: "",
       });
+      setDestinations([createEmptyDestination()]);
 
       // Dispara webhook se a família tiver webhook configurado
       try {
@@ -362,7 +419,7 @@ function NewTripDialog() {
               flag={flag}
               loading={flagLoading}
               titleValue={form.title}
-              hasDestination={Boolean(form.main_destination.trim())}
+              hasDestination={Boolean(combinedDestinations)}
               onApplyEmoji={(emoji) => {
                 if (!form.title.includes(emoji)) {
                   setForm((prev) => ({
@@ -372,22 +429,98 @@ function NewTripDialog() {
                 }
               }}
               onApplyDestination={(dest) => {
-                setForm((prev) => ({
-                  ...prev,
-                  main_destination: dest,
-                }));
+                setDestinations((prev) => {
+                  const [first, ...rest] = prev;
+                  if (!first) return [{ ...createEmptyDestination(form.start_date), name: dest }];
+                  return [{ ...first, name: dest }, ...rest];
+                });
               }}
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="trip-destination">Destino principal</Label>
-            <Input
-              id="trip-destination"
-              placeholder="Florianópolis, SC ou Paris, França"
-              value={form.main_destination}
-              onChange={set("main_destination")}
-            />
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label>Destinos e permanência</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addDestinationRow}
+                className="h-7 gap-1 rounded-full px-2.5 text-xs"
+              >
+                <Plus className="size-3.5" />
+                Adicionar destino
+              </Button>
+            </div>
+
+            <div className="space-y-2.5">
+              {destinations.map((dest, idx) => (
+                <div
+                  key={dest.id}
+                  className="rounded-xl border border-border/70 bg-secondary/25 p-3 space-y-2"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+                      {idx + 1}
+                    </span>
+                    <Input
+                      placeholder={
+                        idx === 0
+                          ? "Ex.: Paris, França ou Florianópolis, SC"
+                          : "Ex.: Roma, Itália ou Gramado, RS"
+                      }
+                      value={dest.name}
+                      onChange={(e) => updateDestination(dest.id, { name: e.target.value })}
+                      className="h-9"
+                    />
+                    {destinations.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeDestinationRow(dest.id)}
+                        aria-label={`Remover destino ${idx + 1}`}
+                        className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Permanência (dias)</Label>
+                      <Input
+                        type="number"
+                        min="1"
+                        placeholder="Ex.: 4"
+                        value={dest.days}
+                        onChange={(e) => updateDestination(dest.id, { days: e.target.value })}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Chegada</Label>
+                      <Input
+                        type="date"
+                        value={dest.start_date}
+                        onChange={(e) => updateDestination(dest.id, { start_date: e.target.value })}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">Saída</Label>
+                      <Input
+                        type="date"
+                        value={dest.end_date}
+                        onChange={(e) => updateDestination(dest.id, { end_date: e.target.value })}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
@@ -402,7 +535,7 @@ function NewTripDialog() {
           </div>
 
           <TripWeatherPreview
-            destination={form.main_destination || form.title}
+            destination={firstDestination || form.title}
             startDate={form.start_date}
             endDate={form.end_date}
           />

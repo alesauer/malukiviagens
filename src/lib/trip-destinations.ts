@@ -83,6 +83,72 @@ export function formatDestinationsStayBlock(destinations: TripDestinationDraft[]
   return lines.join("\n");
 }
 
+export interface DestinationActivityInsert {
+  trip_id: string;
+  family_id: string;
+  title: string;
+  date: string;
+  time: string | null;
+  location: string;
+  notes: string | null;
+  estimated_cost: number;
+  done: boolean;
+}
+
+/**
+ * Gera atividades iniciais no roteiro para cada destino que possua data de chegada e/ou saída.
+ */
+export function buildDestinationItineraryActivities(
+  tripId: string,
+  familyId: string,
+  destinations: TripDestinationDraft[],
+): DestinationActivityInsert[] {
+  const rows: DestinationActivityInsert[] = [];
+
+  for (const dest of destinations) {
+    const name = dest.name.trim();
+    if (!name) continue;
+
+    const daysNum = Number(dest.days);
+    const stayText =
+      dest.days.trim() && Number.isFinite(daysNum) && daysNum > 0
+        ? `Permanência prevista: ${daysNum} ${daysNum === 1 ? "dia" : "dias"}`
+        : "";
+
+    if (dest.start_date) {
+      const departureNote = dest.end_date ? `Saída prevista: ${formatDateBr(dest.end_date)}` : "";
+      const notes = [stayText, departureNote].filter(Boolean).join(" · ") || null;
+      rows.push({
+        trip_id: tripId,
+        family_id: familyId,
+        title: `Chegada em ${name}`,
+        date: dest.start_date,
+        time: null,
+        location: name,
+        notes,
+        estimated_cost: 0,
+        done: false,
+      });
+    }
+
+    if (dest.end_date && dest.end_date !== dest.start_date) {
+      rows.push({
+        trip_id: tripId,
+        family_id: familyId,
+        title: `Saída de ${name}`,
+        date: dest.end_date,
+        time: null,
+        location: name,
+        notes: stayText || null,
+        estimated_cost: 0,
+        done: false,
+      });
+    }
+  }
+
+  return rows;
+}
+
 /**
  * Combina observações do usuário com o resumo de destinos e permanência.
  */

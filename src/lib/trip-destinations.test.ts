@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDaysToIso,
+  buildDestinationItineraryActivities,
   buildTripDescriptionWithDestinations,
   diffDaysIso,
   formatDestinationsStayBlock,
@@ -48,5 +49,36 @@ describe("trip-destinations", () => {
 
     expect(formatDestinationsStayBlock(dests)).toBe("");
     expect(buildTripDescriptionWithDestinations("Viagem de inverno.", dests)).toBe("Viagem de inverno.");
+  });
+
+  it("builds itinerary activities for destinations with arrival and departure dates", () => {
+    const dests: TripDestinationDraft[] = [
+      { id: "1", name: "Suíça", days: "3", start_date: "1997-07-24", end_date: "1997-07-27" },
+      { id: "2", name: "Espanha", days: "3", start_date: "1997-07-27", end_date: "1997-07-30" },
+      { id: "3", name: "Portugal", days: "2", start_date: "", end_date: "" },
+    ];
+
+    const acts = buildDestinationItineraryActivities("trip-1", "fam-1", dests);
+    expect(acts).toHaveLength(4);
+    expect(acts[0]).toMatchObject({
+      trip_id: "trip-1",
+      family_id: "fam-1",
+      title: "Chegada em Suíça",
+      date: "1997-07-24",
+      location: "Suíça",
+    });
+    expect(acts[1]).toMatchObject({
+      title: "Saída de Suíça",
+      date: "1997-07-27",
+      location: "Suíça",
+    });
+    expect(acts[2]).toMatchObject({
+      title: "Chegada em Espanha",
+      date: "1997-07-27",
+    });
+    expect(acts[3]).toMatchObject({
+      title: "Saída de Espanha",
+      date: "1997-07-30",
+    });
   });
 });

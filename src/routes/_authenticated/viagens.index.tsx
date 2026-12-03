@@ -23,6 +23,7 @@ import { TripWeatherPreview } from "@/components/trip/TripWeatherPreview";
 import { dispatchTripWebhook } from "@/lib/webhook.functions";
 import {
   addDaysToIso,
+  buildDestinationItineraryActivities,
   buildTripDescriptionWithDestinations,
   createEmptyDestination,
   diffDaysIso,
@@ -319,6 +320,15 @@ function NewTripDialog() {
         .select("id")
         .single();
       if (error) throw error;
+
+      // Lançar automaticamente no roteiro as datas de chegada/saída de cada destino informado
+      const destinationActivities = buildDestinationItineraryActivities(data.id, family.id, destinations);
+      if (destinationActivities.length > 0) {
+        const { error: actErr } = await supabase.from("activities").insert(destinationActivities);
+        if (actErr) {
+          console.error("Erro ao lançar destinos no roteiro:", actErr);
+        }
+      }
 
       // Gerar automaticamente o checklist de preparativos e malas se habilitado
       if (autoChecklist) {

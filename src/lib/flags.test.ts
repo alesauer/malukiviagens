@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   countryCodeToEmoji,
   detectLocationFlag,
+  detectLocationFlags,
   extractLocationKeyword,
   normalizeText,
 } from "./flags";
@@ -76,6 +77,11 @@ describe("flags.ts utility functions", () => {
     expect(franca).not.toBeNull();
     expect(franca?.countryCode).toBe("FR");
     expect(franca?.emoji).toBe("🇫🇷");
+  });
+
+  it("detects multiple flags across multi-destination strings", async () => {
+    const flags = await detectLocationFlags("Eurotrip", "Paris, França / Suíça / Espanha");
+    expect(flags.map((f) => f.countryCode)).toEqual(["FR", "CH", "ES"]);
   });
 });
 

@@ -414,15 +414,16 @@ export async function detectLocationFlag(input: string): Promise<FlagResult | nu
 
   const candidates = extractLocationKeyword(input);
 
-  // 1. Verificar Cidades Brasileiras no Catálogo
+  // 1. Verificar Cidades Brasileiras no Catálogo (correspondência exata primeiro)
   for (const c of candidates) {
     const compact = c.replace(/\s+/g, "");
     const match = BR_CITIES.find(
       (item) =>
         normalizeText(item.city) === c ||
-        item.aliases.some((a) => normalizeText(a) === c || normalizeText(a) === compact) ||
-        c.includes(normalizeText(item.city)) ||
-        (c.length >= 4 && item.aliases.some((a) => c.includes(normalizeText(a))))
+        item.aliases.some((a) => {
+          const na = normalizeText(a);
+          return na === c || na === compact;
+        })
     );
 
     if (match) {
@@ -661,4 +662,85 @@ export function useFlagDetector(title: string, destination?: string) {
   }, [title, destination]);
 
   return { flag, loading };
+}
+
+/**
+ * Detecta múltiplas bandeiras a partir do destino (separado por "/", ";", etc.) ou do título.
+ */
+export async function detectLocationFlags(title: string, destination?: string): Promise<FlagResult[]> {
+  const source = (destination || "").trim() || (title || "").trim();
+  if (!source || source.length < 2) return [];
+
+  const primarySegments = source
+    .split(/[/;—–•|]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+
+  const segmentsToQuery = primarySegments.length > 0 ? primarySegments : [source];
+  const results: FlagResult[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushUnique = (item: FlagResult | null) => {
+    if (!item) return;
+    const key = item.kind === "city_br" ? `BR:${item.city || item.label}` : item.countryCode;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    results.push(item);
+  };
+
+  for (const seg of segmentsToQuery) {
+    const found = await detectLocationFlag(seg);
+    if (found) {
+      pushUnique(found);
+      continue;
+    }
+
+    // Se o segmento tiver múltiplos locais separados por vírgula ou " e ", tenta individualmente
+    const subParts = seg
+      .split(/,|\s+e\s+/i)
+      .map((p) => p.trim())
+      .filter((p) => p.length >= 2);
+    if (subParts.length > 1) {
+      for (const part of subParts) {
+        pushUnique(await detectLocationFlag(part));
+      }
+    }
+  }
+
+  // Fallback para o título caso o campo destination não tenha gerado nenhuma bandeira
+  if (results.length === 0 && (destination || "").trim() && (title || "").trim()) {
+    pushUnique(await detectLocationFlag(title.trim()));
+  }
+
+  return results;
+}
+
+/**
+ * Hook para detectar todas as bandeiras dos destinos de uma viagem.
+ */
+export function useMultiFlagDetector(title: string, destination?: string) {
+  const [flags, setFlags] = useState<FlagResult[]>([]);
+
+  useEffect(() => {
+    const source = (destination || "").trim() || (title || "").trim();
+    if (!source || source.length < 2) {
+      setFlags([]);
+      return;
+    }
+
+    let isMounted = true;
+    detectLocationFlags(title, destination)
+      .then((found) => {
+        if (isMounted) setFlags(found);
+      })
+      .catch(() => {
+        if (isMounted) setFlags([]);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [title, destination]);
+
+  return flags;
 }

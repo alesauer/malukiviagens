@@ -1,4 +1,4 @@
-import { FlagResult, useFlagDetector } from "@/lib/flags";
+import { FlagResult, useMultiFlagDetector } from "@/lib/flags";
 import { Button } from "@/components/ui/button";
 import { Check, Loader2, MapPin, Sparkles } from "lucide-react";
 
@@ -159,8 +159,8 @@ export function InlineFlagIcon({
 }
 
 /**
- * Componente que renderiza o título da viagem com o ícone de bandeira detectado
- * caso o título ainda não contenha emoji.
+ * Componente que renderiza o título da viagem com todas as bandeirinhas
+ * dos países ou cidades cadastrados nos destinos.
  */
 export function TripFlagTitle({
   title,
@@ -171,14 +171,40 @@ export function TripFlagTitle({
   destination?: string | null;
   className?: string;
 }) {
-  const { flag } = useFlagDetector(title, destination || undefined);
-
-  // Se o título já possui emoji de bandeira, renderiza o texto puro
+  const flags = useMultiFlagDetector(title, destination || undefined);
   const hasEmoji = /[\uD83C][\uDDE6-\uDDFF]{2}/.test(title);
 
   return (
-    <span className={`inline-flex items-center gap-2 ${className}`}>
-      {!hasEmoji && flag ? <InlineFlagIcon flag={flag} /> : null}
+    <span className={`inline-flex flex-wrap items-center gap-2 ${className}`}>
+      {flags.length > 0 && !(flags.length === 1 && hasEmoji) ? (
+        <span className="inline-flex flex-wrap items-center gap-1 align-middle select-none">
+          {flags.map((flag) => (
+            <span
+              key={`${flag.kind}:${flag.countryCode}:${flag.city || ""}`}
+              title={flag.label}
+              className="inline-flex items-center gap-1"
+            >
+              {flag.flagUrl ? (
+                <span className="inline-block overflow-hidden rounded border border-border/60 bg-muted/20 align-middle shadow-xs">
+                  <img
+                    src={flag.flagUrl}
+                    alt={`Bandeira de ${flag.label}`}
+                    className="h-3.5 w-5 object-cover"
+                    loading="lazy"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLElement).style.display = "none";
+                    }}
+                  />
+                </span>
+              ) : (
+                <span className="text-sm" aria-hidden="true">
+                  {flag.emoji}
+                </span>
+              )}
+            </span>
+          ))}
+        </span>
+      ) : null}
       <span>{title}</span>
     </span>
   );

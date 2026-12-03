@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Calendar, Compass, Globe2, MapPin, Search } from "lucide-react";
+import { Calendar, Compass, Globe2, MapPin, Plane, Search, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { useTripCover } from "@/lib/album-cover";
@@ -91,6 +91,20 @@ function MeuMundoPage() {
         c.countryName.toLowerCase().includes(query)
     );
   }, [world.cities, query]);
+
+  const filteredTrips = useMemo(() => {
+    const base = includePlanned
+      ? trips
+      : trips.filter((t) => tripPhase(t.start_date, t.end_date) === "passada");
+    if (!query) return base;
+    return base.filter(
+      (t) =>
+        t.title.toLowerCase().includes(query) ||
+        (t.main_destination && t.main_destination.toLowerCase().includes(query)) ||
+        t.start_date.includes(query) ||
+        t.end_date.includes(query)
+    );
+  }, [trips, includePlanned, query]);
 
   return (
     <div className="space-y-6 md:space-y-8">
@@ -223,14 +237,24 @@ function MeuMundoPage() {
       ) : (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative w-full sm:w-72">
+            <div className="relative w-full sm:w-80">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar país ou cidade..."
-                className="pl-9 rounded-full"
+                placeholder="Buscar viagem, país ou cidade..."
+                className="pl-9 pr-8 rounded-full"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Limpar busca"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -243,6 +267,10 @@ function MeuMundoPage() {
               <TabsTrigger value="cities" className="rounded-lg gap-1.5">
                 <MapPin className="size-4" />
                 Cidades ({filteredCities.length})
+              </TabsTrigger>
+              <TabsTrigger value="trips" className="rounded-lg gap-1.5">
+                <Plane className="size-4" />
+                Viagens ({filteredTrips.length})
               </TabsTrigger>
             </TabsList>
 
@@ -328,6 +356,40 @@ function MeuMundoPage() {
                       </Link>
                     );
                   })}
+                </div>
+              )}
+            </TabsContent>
+
+            <TabsContent value="trips" className="mt-4">
+              {filteredTrips.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-6 text-center">
+                  Nenhuma viagem encontrada para "{search}".
+                </p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredTrips.map((trip) => (
+                    <Link
+                      key={trip.id}
+                      to="/viagens/$id"
+                      params={{ id: trip.id }}
+                      className="rounded-2xl border border-border/70 bg-card p-4 shadow-soft hover:border-primary/50 hover:bg-muted/30 transition-all space-y-1.5"
+                    >
+                      <h3 className="font-semibold text-base leading-snug">
+                        <TripFlagTitle title={trip.title} destination={trip.main_destination} />
+                      </h3>
+                      {trip.main_destination && (
+                        <p className="flex items-center gap-1 text-xs text-muted-foreground truncate">
+                          <MapPin className="size-3.5 shrink-0" />
+                          {trip.main_destination}
+                        </p>
+                      )}
+                      <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Calendar className="size-3.5 shrink-0" />
+                        {fmtDate(trip.start_date, { day: "2-digit", month: "short" })} –{" "}
+                        {fmtDate(trip.end_date, { day: "2-digit", month: "short", year: "numeric" })}
+                      </p>
+                    </Link>
+                  ))}
                 </div>
               )}
             </TabsContent>

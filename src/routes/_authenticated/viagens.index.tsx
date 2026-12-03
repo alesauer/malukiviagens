@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, Images, Loader2, MapPin, Plus, Plane, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Check, Images, Loader2, MapPin, Plus, Plane, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { CATEGORIES, brl, daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
@@ -64,28 +64,76 @@ function useTrips() {
 function TripsPage() {
   const { data: family } = useFamily();
   const { data: trips, isLoading } = useTrips();
-  const upcoming = (trips ?? []).filter((t) => tripPhase(t.start_date, t.end_date) !== "realizada");
-  const past = (trips ?? []).filter((t) => tripPhase(t.start_date, t.end_date) === "realizada").reverse();
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+
+  const filteredTrips = (trips ?? []).filter((t) => {
+    if (!query) return true;
+    const catLabel = (CATEGORIES[t.category] ?? t.category).toLowerCase();
+    return (
+      t.title.toLowerCase().includes(query) ||
+      (t.main_destination && t.main_destination.toLowerCase().includes(query)) ||
+      catLabel.includes(query) ||
+      t.start_date.includes(query) ||
+      t.end_date.includes(query)
+    );
+  });
+
+  const upcoming = filteredTrips.filter((t) => tripPhase(t.start_date, t.end_date) !== "realizada");
+  const past = filteredTrips.filter((t) => tripPhase(t.start_date, t.end_date) === "realizada").reverse();
   const next = upcoming[0];
   const firstName = family?.userName.split(" ")[0];
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs sm:text-sm text-muted-foreground">Olá{firstName ? `, ${firstName}` : ""} 👋</p>
           <h1 className="text-3xl sm:text-4xl font-semibold font-display tracking-tight">Suas viagens</h1>
         </div>
-        <NewTripDialog />
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          {(trips ?? []).length > 0 && (
+            <div className="relative flex-1 sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar viagem, destino ou ano..."
+                className="pl-9 pr-8 rounded-full"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Limpar busca"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
+          )}
+          <NewTripDialog />
+        </div>
       </div>
 
       {isLoading ? (
         <Skeleton className="h-56 rounded-3xl" />
+      ) : query && filteredTrips.length === 0 ? (
+        <div className="rounded-3xl border border-dashed bg-card p-10 text-center space-y-3">
+          <Search className="mx-auto size-8 text-muted-foreground" />
+          <p className="text-sm text-muted-foreground">
+            Nenhuma viagem encontrada para <strong>"{search}"</strong>.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setSearch("")} className="rounded-full">
+            Limpar busca
+          </Button>
+        </div>
       ) : next ? (
         <NextTripHero trip={next} />
-      ) : (
+      ) : !query && past.length === 0 ? (
         <EmptyState />
-      )}
+      ) : null}
 
       {upcoming.length > 1 && (
         <section>

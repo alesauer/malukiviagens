@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Images, MapPin, Plus, Plane, Sparkles, Trash2 } from "lucide-react";
+import { Check, Images, Loader2, MapPin, Plus, Plane, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { CATEGORIES, brl, daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
@@ -21,6 +21,11 @@ import { LocationFlagBadge, InlineFlagIcon, TripFlagTitle } from "@/components/t
 import { createDefaultTripChecklist } from "@/lib/checklist-template";
 import { TripWeatherPreview } from "@/components/trip/TripWeatherPreview";
 import { dispatchTripWebhook } from "@/lib/webhook.functions";
+import {
+  searchTripCoverSuggestions,
+  uploadTripCoverFromUrl,
+  type CoverSuggestion,
+} from "@/lib/cover.functions";
 import {
   addDaysToIso,
   buildDestinationItineraryActivities,
@@ -229,8 +234,13 @@ function NewTripDialog() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const dispatchWebhook = useServerFn(dispatchTripWebhook);
+  const searchCoversFn = useServerFn(searchTripCoverSuggestions);
+  const uploadCoverFn = useServerFn(uploadTripCoverFromUrl);
   const [open, setOpen] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverSuggestions, setCoverSuggestions] = useState<CoverSuggestion[]>([]);
+  const [coversLoading, setCoversLoading] = useState(false);
+  const [selectedCoverUrl, setSelectedCoverUrl] = useState<string | null>(null);
   const [autoChecklist, setAutoChecklist] = useState(true);
   const [form, setForm] = useState({
     title: "",
@@ -245,8 +255,39 @@ function NewTripDialog() {
 
   const combinedDestinations = formatDestinationsSummary(destinations);
   const firstDestination = destinations.find((d) => d.name.trim())?.name.trim() || "";
+  const coverSearchQuery = (combinedDestinations || form.title).trim();
 
   const { flag, loading: flagLoading } = useFlagDetector(form.title, combinedDestinations);
+
+  async function fetchCoverSuggestions(queryText: string) {
+    if (queryText.length < 3) {
+      setCoverSuggestions([]);
+      return;
+    }
+    setCoversLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await searchCoversFn({ data: { query: queryText }, headers });
+      setCoverSuggestions(res.items || []);
+    } catch {
+      setCoverSuggestions([]);
+    } finally {
+      setCoversLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!open || coverSearchQuery.length < 3) {
+      if (coverSearchQuery.length < 3) setCoverSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void fetchCoverSuggestions(coverSearchQuery);
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [open, coverSearchQuery]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [k]: e.target.value });
@@ -298,6 +339,15 @@ function NewTripDialog() {
         cover_path = `${family.id}/covers/${crypto.randomUUID()}-${coverFile.name.replace(/[^\w.-]/g, "_")}`;
         const up = await supabase.storage.from("documents").upload(cover_path, coverFile, { contentType: coverFile.type });
         if (up.error) throw up.error;
+      } else if (selectedCoverUrl) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+        const upRes = await uploadCoverFn({
+          data: { familyId: family.id, imageUrl: selectedCoverUrl },
+          headers,
+        });
+        cover_path = upRes.coverPath;
       }
       const mainDestinationValue = formatDestinationsSummary(destinations) || null;
       const descriptionValue = buildTripDescriptionWithDestinations(form.description, destinations) || null;
@@ -349,6 +399,8 @@ function NewTripDialog() {
       qc.invalidateQueries({ queryKey: ["trips"] });
       setOpen(false);
       setCoverFile(null);
+      setSelectedCoverUrl(null);
+      setCoverSuggestions([]);
       setForm({
         title: "",
         start_date: "",
@@ -580,13 +632,88 @@ function NewTripDialog() {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="trip-cover">Foto de capa (opcional)</Label>
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="trip-cover">Foto de capa (opcional)</Label>
+              {coverSearchQuery.length >= 3 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={coversLoading}
+                  onClick={() => void fetchCoverSuggestions(coverSearchQuery)}
+                  className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  {coversLoading ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-3.5" />
+                  )}
+                  Buscar capas
+                </Button>
+              )}
+            </div>
+
+            {coversLoading && coverSuggestions.length === 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <Skeleton key={idx} className="h-20 w-full rounded-xl" />
+                ))}
+              </div>
+            ) : coverSuggestions.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-muted-foreground">
+                  Capas sugeridas automaticamente (selecione uma ou envie sua própria foto abaixo):
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {coverSuggestions.map((item) => {
+                    const selected = selectedCoverUrl === item.thumbUrl;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          if (selected) {
+                            setSelectedCoverUrl(null);
+                          } else {
+                            setSelectedCoverUrl(item.thumbUrl);
+                            setCoverFile(null);
+                          }
+                        }}
+                        title={item.title}
+                        className={`group relative h-20 overflow-hidden rounded-xl border text-left transition ${
+                          selected
+                            ? "border-primary ring-2 ring-primary ring-offset-1"
+                            : "border-border/70 hover:border-primary/50"
+                        }`}
+                      >
+                        <img
+                          src={item.thumbUrl}
+                          alt={item.title}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition group-hover:scale-105"
+                        />
+                        {selected && (
+                          <span className="absolute right-1.5 top-1.5 inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
+                            <Check className="size-3" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             <Input
               id="trip-cover"
               type="file"
               accept="image/*"
-              onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                setCoverFile(f);
+                if (f) setSelectedCoverUrl(null);
+              }}
             />
           </div>
 

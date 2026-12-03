@@ -56,4 +56,20 @@ describe("world-map extraction and aggregation", () => {
     expect(visitedOnly.stats.displayedCountriesCount).toBe(2);
     expect(visitedOnly.countries.find((c) => c.code === "BO")).toBeUndefined();
   });
+
+  it("attaches municipal flagUrl for Brazilian cities and country flagUrl for international cities", () => {
+    const trips: TripSummary[] = [
+      makeTrip({ id: "1", title: "Gramado", main_destination: "Gramado, RS" }),
+      makeTrip({ id: "2", title: "Paris", main_destination: "Paris, França" }),
+    ];
+
+    const world = buildWorldMapData(trips, { includePlanned: true });
+    const gramado = world.cities.find((c) => c.name === "Gramado");
+    const paris = world.cities.find((c) => c.name === "Paris");
+
+    expect(gramado?.flagUrl).toContain("Bandeira_de_Gramado");
+    expect(gramado?.countryFlagUrl).toBe("https://flagcdn.com/w80/br.png");
+    expect(paris?.flagUrl).toBe("https://flagcdn.com/w80/fr.png");
+    expect(paris?.countryFlagUrl).toBe("https://flagcdn.com/w80/fr.png");
+  });
 });

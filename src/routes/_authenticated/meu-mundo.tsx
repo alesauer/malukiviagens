@@ -1,15 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, Compass, Globe2, MapPin, Plane, Search, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { useTripCover } from "@/lib/album-cover";
+import { detectLocationFlag } from "@/lib/flags";
 import { daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
 import { TripFlagTitle } from "@/components/trip/LocationFlagBadge";
 import {
   buildWorldMapData,
   type TripSummary,
+  type WorldCityEntry,
   type WorldCountryEntry,
 } from "@/lib/world-map";
 import { WorldMap2D } from "@/components/world/WorldMap2D";
@@ -344,7 +346,7 @@ function MeuMundoPage() {
                         className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-soft hover:border-primary/50 hover:bg-muted/30 transition-all"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="text-lg shrink-0">{city.emoji}</span>
+                          <CityFlagIcon city={city} />
                           <div className="min-w-0">
                             <p className="font-semibold text-sm truncate">{city.name}</p>
                             <p className="text-xs text-muted-foreground truncate">{city.countryName}</p>
@@ -471,6 +473,51 @@ function TripHighlightCard({ trip, kind }: { trip: TripSummary; kind: "next" | "
         </p>
       </div>
     </Link>
+  );
+}
+
+function CityFlagIcon({ city }: { city: WorldCityEntry }) {
+  const [src, setSrc] = useState(city.flagUrl);
+  const [failedAll, setFailedAll] = useState(false);
+
+  useEffect(() => {
+    setSrc(city.flagUrl);
+    setFailedAll(false);
+
+    if (city.countryCode === "BR" && city.flagUrl === city.countryFlagUrl) {
+      let active = true;
+      detectLocationFlag(city.name)
+        .then((found) => {
+          if (active && found?.flagUrl && found.flagUrl !== city.countryFlagUrl) {
+            setSrc(found.flagUrl);
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+    return undefined;
+  }, [city.name, city.countryCode, city.flagUrl, city.countryFlagUrl]);
+
+  if (!src || failedAll) {
+    return <span className="text-lg shrink-0">{city.emoji}</span>;
+  }
+
+  return (
+    <img
+      src={src}
+      alt={`Bandeira de ${city.name}`}
+      loading="lazy"
+      className="h-5 w-7 rounded-sm object-cover border border-border/50 shrink-0"
+      onError={() => {
+        if (city.countryFlagUrl && src !== city.countryFlagUrl) {
+          setSrc(city.countryFlagUrl);
+        } else {
+          setFailedAll(true);
+        }
+      }}
+    />
   );
 }
 

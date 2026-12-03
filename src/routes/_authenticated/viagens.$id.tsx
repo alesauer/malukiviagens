@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Bed, Camera, Images, ImagePlus, MapPin, Pencil, Plane, Shield, Sparkles, Trash2, Compass, Ticket, Utensils, WalletCards, CheckSquare, FileText, PhoneCall, MessageSquare } from "lucide-react";
+import { ArrowLeft, Bed, Camera, Check, Images, ImagePlus, Loader2, MapPin, Pencil, Plane, RefreshCw, Shield, Sparkles, Trash2, Compass, Ticket, Utensils, WalletCards, CheckSquare, FileText, PhoneCall, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -36,6 +36,11 @@ import { useFlagDetector } from "@/lib/flags";
 import { TripWeatherPreview } from "@/components/trip/TripWeatherPreview";
 import { dispatchTripWebhook } from "@/lib/webhook.functions";
 import { SendTripNotificationModal } from "@/components/trip/SendTripNotificationModal";
+import {
+  searchTripCoverSuggestions,
+  uploadTripCoverFromUrl,
+  type CoverSuggestion,
+} from "@/lib/cover.functions";
 
 export const Route = createFileRoute("/_authenticated/viagens/$id")({
   head: () => ({
@@ -70,10 +75,15 @@ function TripPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const dispatchWebhook = useServerFn(dispatchTripWebhook);
+  const searchCoversFn = useServerFn(searchTripCoverSuggestions);
+  const uploadCoverFn = useServerFn(uploadTripCoverFromUrl);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photoUrl, setPhotoUrl] = useState("");
   const [coverOpen, setCoverOpen] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverSuggestions, setCoverSuggestions] = useState<CoverSuggestion[]>([]);
+  const [coversLoading, setCoversLoading] = useState(false);
+  const [selectedCoverUrl, setSelectedCoverUrl] = useState<string | null>(null);
   const [coverSaving, setCoverSaving] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -213,20 +223,78 @@ function TripPage() {
     toast.success(v ? "Link das fotos salvo" : "Link removido");
   }
 
-  function openCover() { setCoverFile(null); setCoverOpen(true); }
+  async function fetchCoverSuggestions(queryText: string) {
+    const clean = queryText.trim();
+    if (clean.length < 3) {
+      setCoverSuggestions([]);
+      return;
+    }
+    setCoversLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await searchCoversFn({ data: { query: clean }, headers });
+      setCoverSuggestions(res.items || []);
+    } catch {
+      setCoverSuggestions([]);
+    } finally {
+      setCoversLoading(false);
+    }
+  }
+
+  function openCover() {
+    setCoverFile(null);
+    setSelectedCoverUrl(null);
+    setCoverSuggestions([]);
+    setCoverOpen(true);
+    const query = (trip?.main_destination || trip?.title || "").trim();
+    if (query.length >= 3) {
+      void fetchCoverSuggestions(query);
+    }
+  }
 
   async function saveCover() {
-    if (!family || !coverFile) return;
-    if (!coverFile.type.startsWith("image/")) { toast.error("Escolha um arquivo de imagem"); return; }
+    if (!family) return;
+    if (!coverFile && !selectedCoverUrl) return;
+    if (coverFile && !coverFile.type.startsWith("image/")) {
+      toast.error("Escolha um arquivo de imagem");
+      return;
+    }
     setCoverSaving(true);
     const old = trip?.cover_path ?? null;
-    const path = `${family.id}/covers/${crypto.randomUUID()}-${coverFile.name.replace(/[^\w.-]/g, "_")}`;
-    const up = await supabase.storage.from("documents").upload(path, coverFile, { contentType: coverFile.type });
-    if (up.error) {
-      toast.error(`Não deu para enviar a foto: ${up.error.message}`);
+    let path: string | null = null;
+
+    try {
+      if (coverFile) {
+        path = `${family.id}/covers/${crypto.randomUUID()}-${coverFile.name.replace(/[^\w.-]/g, "_")}`;
+        const up = await supabase.storage.from("documents").upload(path, coverFile, { contentType: coverFile.type });
+        if (up.error) {
+          toast.error(`Não deu para enviar a foto: ${up.error.message}`);
+          setCoverSaving(false);
+          return;
+        }
+      } else if (selectedCoverUrl) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+        const upRes = await uploadCoverFn({
+          data: { familyId: family.id, imageUrl: selectedCoverUrl },
+          headers,
+        });
+        path = upRes.coverPath;
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Não deu para salvar a capa sugerida.");
       setCoverSaving(false);
       return;
     }
+
+    if (!path) {
+      setCoverSaving(false);
+      return;
+    }
+
     const { error } = await supabase.from("trips").update({ cover_path: path }).eq("id", id);
     if (error) {
       await supabase.storage.from("documents").remove([path]).catch(() => {});
@@ -239,6 +307,7 @@ function TripPage() {
     qc.invalidateQueries({ queryKey: ["trips"] });
     setCoverOpen(false);
     setCoverFile(null);
+    setSelectedCoverUrl(null);
     setCoverSaving(false);
     toast.success("Capa atualizada");
   }
@@ -365,23 +434,108 @@ function TripPage() {
             <div className="aspect-video overflow-hidden rounded-2xl bg-secondary">
               {coverPreview ? (
                 <img src={coverPreview} alt="Pré-visualização da nova foto" className="size-full object-cover" />
+              ) : selectedCoverUrl ? (
+                <img src={selectedCoverUrl} alt="Pré-visualização da capa sugerida" referrerPolicy="no-referrer" className="size-full object-cover" />
               ) : currentCover ? (
                 <img src={currentCover} alt="Capa atual da viagem" className="size-full object-cover" />
               ) : (
                 <div className="flex size-full items-center justify-center px-4 text-center text-sm text-muted-foreground">Nenhuma foto ainda</div>
               )}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="cover-file">Escolher nova foto</Label>
-              <Input id="cover-file" type="file" accept="image/*" onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)} />
+
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="cover-file">Sugestões automáticas ou nova foto</Label>
+                {(trip.main_destination || trip.title).trim().length >= 3 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={coversLoading}
+                    onClick={() => void fetchCoverSuggestions(trip.main_destination || trip.title)}
+                    className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    {coversLoading ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="size-3.5" />
+                    )}
+                    Buscar capas
+                  </Button>
+                )}
+              </div>
+
+              {coversLoading && coverSuggestions.length === 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <Skeleton key={idx} className="h-20 w-full rounded-xl" />
+                  ))}
+                </div>
+              ) : coverSuggestions.length > 0 ? (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] text-muted-foreground">
+                    Capas sugeridas automaticamente (selecione uma ou envie sua própria foto abaixo):
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {coverSuggestions.map((item) => {
+                      const selected = selectedCoverUrl === item.thumbUrl;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (selected) {
+                              setSelectedCoverUrl(null);
+                            } else {
+                              setSelectedCoverUrl(item.thumbUrl);
+                              setCoverFile(null);
+                            }
+                          }}
+                          title={item.title}
+                          className={`group relative h-20 overflow-hidden rounded-xl border text-left transition ${
+                            selected
+                              ? "border-primary ring-2 ring-primary ring-offset-1"
+                              : "border-border/70 hover:border-primary/50"
+                          }`}
+                        >
+                          <img
+                            src={item.thumbUrl}
+                            alt={item.title}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover transition group-hover:scale-105"
+                          />
+                          {selected && (
+                            <span className="absolute right-1.5 top-1.5 inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
+                              <Check className="size-3" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              <Input
+                id="cover-file"
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setCoverFile(f);
+                  if (f) setSelectedCoverUrl(null);
+                }}
+              />
               <p className="text-xs text-muted-foreground">A foto aparece nos cards de viagem e na linha do tempo de Memórias.</p>
             </div>
+
             <DialogFooter className="gap-2">
-              {trip.cover_path && !coverFile ? (
+              {trip.cover_path && !coverFile && !selectedCoverUrl ? (
                 <Button type="button" variant="ghost" onClick={removeCover} disabled={coverSaving}>Remover capa</Button>
               ) : null}
               <Button type="button" variant="ghost" onClick={() => setCoverOpen(false)} disabled={coverSaving}>Cancelar</Button>
-              <Button type="submit" className="rounded-full" disabled={!coverFile || coverSaving}>{coverSaving ? "Salvando…" : "Salvar capa"}</Button>
+              <Button type="submit" className="rounded-full" disabled={(!coverFile && !selectedCoverUrl) || coverSaving}>{coverSaving ? "Salvando…" : "Salvar capa"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

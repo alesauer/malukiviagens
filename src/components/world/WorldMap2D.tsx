@@ -28,7 +28,8 @@ type TooltipState = {
   y: number;
   title: string;
   subtitle: string;
-  emoji?: string;
+  emoji?: string | undefined;
+  flagUrl?: string | undefined;
 };
 
 const WIDTH = 960;
@@ -228,6 +229,7 @@ export function WorldMap2D({
                     title: displayName,
                     subtitle,
                     emoji: visited?.emoji,
+                    flagUrl: visited?.flagUrl,
                   })
                 }
                 onMouseLeave={() => setTooltip(null)}
@@ -255,6 +257,7 @@ export function WorldMap2D({
                       city.trips.length === 1 ? "viagem" : "viagens"
                     }`,
                     emoji: city.emoji,
+                    flagUrl: city.flagUrl,
                   });
                 }}
                 onMouseLeave={() => setTooltip(null)}
@@ -291,7 +294,15 @@ export function WorldMap2D({
           }}
         >
           <p className="font-semibold text-foreground flex items-center gap-1.5">
-            {tooltip.emoji && <span>{tooltip.emoji}</span>}
+            {tooltip.flagUrl ? (
+              <img
+                src={tooltip.flagUrl}
+                alt=""
+                className="h-3.5 w-5 rounded-[2px] object-cover border border-border/50 shrink-0"
+              />
+            ) : tooltip.emoji ? (
+              <span>{tooltip.emoji}</span>
+            ) : null}
             <span>{tooltip.title}</span>
           </p>
           <p className="text-[11px] text-muted-foreground">{tooltip.subtitle}</p>

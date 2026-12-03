@@ -3,6 +3,7 @@ import {
   COUNTRIES_MAP,
   INTL_CITIES_MAP,
   countryCodeToEmoji,
+  getCityFlagUrls,
   getCountryFlagCdnUrl,
   normalizeText,
 } from "@/lib/flags";
@@ -42,6 +43,8 @@ export type WorldCityEntry = {
   countryCode: string;
   countryName: string;
   emoji: string;
+  flagUrl: string;
+  countryFlagUrl: string;
   coords: [number, number] | null; // [lng, lat]
   status: CountryVisitStatus;
   trips: TripSummary[];
@@ -403,16 +406,21 @@ export function buildWorldMapData(
   }
 
   const cities: WorldCityEntry[] = Array.from(cityAcc.entries())
-    .map(([key, item]) => ({
-      key,
-      name: item.name,
-      countryCode: item.countryCode,
-      countryName: item.countryName,
-      emoji: countryCodeToEmoji(item.countryCode),
-      coords: item.coords,
-      status: item.status,
-      trips: Array.from(item.trips.values()).sort((a, b) => b.start_date.localeCompare(a.start_date)),
-    }))
+    .map(([key, item]) => {
+      const { flagUrl, countryFlagUrl } = getCityFlagUrls(item.name, item.countryCode);
+      return {
+        key,
+        name: item.name,
+        countryCode: item.countryCode,
+        countryName: item.countryName,
+        emoji: countryCodeToEmoji(item.countryCode),
+        flagUrl,
+        countryFlagUrl,
+        coords: item.coords,
+        status: item.status,
+        trips: Array.from(item.trips.values()).sort((a, b) => b.start_date.localeCompare(a.start_date)),
+      };
+    })
     .sort((a, b) => b.trips.length - a.trips.length || a.name.localeCompare(b.name, "pt-BR"));
 
   const visitedCountriesCount = countries.filter((c) => c.status === "visited").length;

@@ -214,112 +214,112 @@ export const BR_CITIES: BrCityEntry[] = [
     state: "SP",
     aliases: ["campos do jordao", "campos do jordão"],
     wikiTitle: "Bandeira_de_Campos_do_Jordão",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Bandeira_de_Campos_do_Jord%C3%A3o.svg/250px-Bandeira_de_Campos_do_Jord%C3%A3o.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/18/Bandeira_CamposdoJordao_SaoPaulo_Brasil_2.svg/250px-Bandeira_CamposdoJordao_SaoPaulo_Brasil_2.svg.png"
   },
   {
     city: "Foz do Iguaçu",
     state: "PR",
     aliases: ["foz do iguacu", "foz do iguaçu", "foz"],
     wikiTitle: "Bandeira_de_Foz_do_Iguaçu",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7b/Bandeira_de_Foz_do_Igua%C3%A7u.svg/250px-Bandeira_de_Foz_do_Igua%C3%A7u.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/BandeiraFozDoIguacu.svg/250px-BandeiraFozDoIguacu.svg.png"
   },
   {
     city: "Porto Seguro",
     state: "BA",
     aliases: ["porto seguro"],
     wikiTitle: "Bandeira_de_Porto_Seguro",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/Bandeira_de_Porto_Seguro.svg/250px-Bandeira_de_Porto_Seguro.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a4/BandeiraPortoSeguro.jpg/250px-BandeiraPortoSeguro.jpg"
   },
   {
     city: "Balneário Camboriú",
     state: "SC",
     aliases: ["balneario camboriu", "camboriu", "bc"],
     wikiTitle: "Bandeira_de_Balneário_Camboriú",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Bandeira_de_Balne%C3%A1rio_Cambori%C3%BA.svg/250px-Bandeira_de_Balne%C3%A1rio_Cambori%C3%BA.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Bandeira_de_Balne%C3%A1rio_Cambori%C3%BA_-_SC.svg/250px-Bandeira_de_Balne%C3%A1rio_Cambori%C3%BA_-_SC.svg.png"
   },
   {
     city: "Americana",
     state: "SP",
     aliases: ["americana"],
     wikiTitle: "Bandeira_de_Americana",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Bandeira_de_Americana.svg/250px-Bandeira_de_Americana.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f8/Bandeira_Americana.jpg/250px-Bandeira_Americana.jpg"
   },
   {
     city: "Tauá",
     state: "CE",
     aliases: ["taua", "tauá"],
     wikiTitle: "Bandeira_de_Tauá",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/Bandeira_de_Tau%C3%A1.svg/250px-Bandeira_de_Tau%C3%A1.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Bandeira_Tau%C3%A1.jpg/250px-Bandeira_Tau%C3%A1.jpg"
   },
   {
     city: "Monte Verde",
     state: "MG",
     aliases: ["monte verde", "camanducaia"],
     wikiTitle: "Bandeira_de_Camanducaia",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Bandeira_de_Camanducaia.svg/250px-Bandeira_de_Camanducaia.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1c/Camanducaiamgbandeira.png/250px-Camanducaiamgbandeira.png"
   },
   {
     city: "Aparecida",
     state: "SP",
     aliases: ["aparecida", "aparecida do norte"],
     wikiTitle: "Bandeira_de_Aparecida",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Bandeira_Aparecida_SP.jpg/250px-Bandeira_Aparecida_SP.jpg"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/69/Bandeira_de_Aparecida%2C_SP.svg/250px-Bandeira_de_Aparecida%2C_SP.svg.png"
   },
   {
     city: "Paraty",
     state: "RJ",
     aliases: ["paraty", "parati"],
     wikiTitle: "Bandeira_de_Paraty",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/Bandeira_de_Paraty.svg/250px-Bandeira_de_Paraty.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Bandeira_de_Paraty.png/250px-Bandeira_de_Paraty.png"
   },
   {
     city: "Salvador",
     state: "BA",
     aliases: ["salvador", "ssa"],
     wikiTitle: "Bandeira_de_Salvador",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/Bandeira_de_Salvador.svg/250px-Bandeira_de_Salvador.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Bandeira_de_Salvador.svg/250px-Bandeira_de_Salvador.svg.png"
   },
   {
     city: "Fortaleza",
     state: "CE",
     aliases: ["fortaleza"],
     wikiTitle: "Bandeira_de_Fortaleza",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Bandeira_de_Fortaleza.svg/250px-Bandeira_de_Fortaleza.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Bandeira_de_Fortaleza.svg/250px-Bandeira_de_Fortaleza.svg.png"
   },
   {
     city: "Porto Alegre",
     state: "RS",
     aliases: ["porto alegre", "poa"],
     wikiTitle: "Bandeira_de_Porto_Alegre",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/Bandeira_de_Porto_Alegre.svg/250px-Bandeira_de_Porto_Alegre.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/27/Bandeira_de_Porto_Alegre.svg/250px-Bandeira_de_Porto_Alegre.svg.png"
   },
   {
     city: "Recife",
     state: "PE",
     aliases: ["recife"],
     wikiTitle: "Bandeira_do_Recife",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/33/Bandeira_do_Recife.svg/250px-Bandeira_do_Recife.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/53/Bandeira_de_Recife.svg/250px-Bandeira_de_Recife.svg.png"
   },
   {
     city: "Maceió",
     state: "AL",
     aliases: ["maceio", "maceió"],
     wikiTitle: "Bandeira_de_Maceió",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Bandeira_de_Macei%C3%B3.svg/250px-Bandeira_de_Macei%C3%B3.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/44/Bandeira_de_Macei%C3%B3.svg/250px-Bandeira_de_Macei%C3%B3.svg.png"
   },
   {
     city: "Maragogi",
     state: "AL",
     aliases: ["maragogi"],
     wikiTitle: "Maragogi",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Bandeira_de_Maragogi.svg/250px-Bandeira_de_Maragogi.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/Bandeira_de_Maragogi_Alagoas.png/250px-Bandeira_de_Maragogi_Alagoas.png"
   },
   {
     city: "Londrina",
     state: "PR",
     aliases: ["londrina"],
     wikiTitle: "Bandeira_de_Londrina",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cd/Bandeira_de_Londrina.svg/250px-Bandeira_de_Londrina.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/80/Bandeira_londrina.svg/250px-Bandeira_londrina.svg.png"
   },
   {
     city: "Ouro Preto",
@@ -333,21 +333,21 @@ export const BR_CITIES: BrCityEntry[] = [
     state: "RJ",
     aliases: ["buzios", "búzios", "armacao dos buzios"],
     wikiTitle: "Bandeira_de_Armação_dos_Búzios",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Bandeira_de_Arma%C3%A7%C3%A3o_dos_B%C3%BAzios.svg/250px-Bandeira_de_Arma%C3%A7%C3%A3o_dos_B%C3%BAzios.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cb/Flag_of_Arma%C3%A7%C3%A3o_dos_B%C3%BAzios_-_Rio.png/250px-Flag_of_Arma%C3%A7%C3%A3o_dos_B%C3%BAzios_-_Rio.png"
   },
   {
     city: "Natal",
     state: "RN",
     aliases: ["natal"],
     wikiTitle: "Bandeira_de_Natal",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ad/Bandeira_de_Natal.svg/250px-Bandeira_de_Natal.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8f/Bandeira_de_Natal.svg/250px-Bandeira_de_Natal.svg.png"
   },
   {
     city: "Manaus",
     state: "AM",
     aliases: ["manaus"],
     wikiTitle: "Bandeira_de_Manaus",
-    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/Bandeira_de_Manaus.svg/250px-Bandeira_de_Manaus.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c5/Bandeira_do_Munic%C3%ADpio_de_Manaus.svg/250px-Bandeira_do_Munic%C3%ADpio_de_Manaus.svg.png"
   },
   {
     city: "Brasília",
@@ -355,8 +355,83 @@ export const BR_CITIES: BrCityEntry[] = [
     aliases: ["brasilia", "brasília", "bsb"],
     wikiTitle: "Bandeira_do_Distrito_Federal_(Brasil)",
     flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3c/Bandeira_do_Distrito_Federal_%28Brasil%29.svg/250px-Bandeira_do_Distrito_Federal_%28Brasil%29.svg.png?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+  },
+  {
+    city: "Penha (Beto Carrero)",
+    state: "SC",
+    aliases: ["penha", "beto carrero", "penha beto carrero"],
+    wikiTitle: "Penha_(Santa_Catarina)",
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9a/Flag_of_Penha_SC.png/250px-Flag_of_Penha_SC.png"
+  },
+  {
+    city: "Canela",
+    state: "RS",
+    aliases: ["canela"],
+    wikiTitle: "Canela_(Rio_Grande_do_Sul)",
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/Bandeira_de_Canela_%28RS%29.svg/250px-Bandeira_de_Canela_%28RS%29.svg.png"
+  },
+  {
+    city: "Blumenau",
+    state: "SC",
+    aliases: ["blumenau"],
+    wikiTitle: "Bandeira_de_Blumenau",
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/29/Flag_of_Blumenau.svg/250px-Flag_of_Blumenau.svg.png"
+  },
+  {
+    city: "Guarapari",
+    state: "ES",
+    aliases: ["guarapari"],
+    wikiTitle: "Guarapari",
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Bandeira_nova_de_Guarapari.png/250px-Bandeira_nova_de_Guarapari.png"
+  },
+  {
+    city: "Espírito Santo",
+    state: "ES",
+    aliases: ["espirito santo", "vitoria", "vitória"],
+    wikiTitle: "Bandeira_do_Espírito_Santo",
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Bandeira_do_Esp%C3%ADrito_Santo.svg/250px-Bandeira_do_Esp%C3%ADrito_Santo.svg.png"
+  },
+  {
+    city: "Caeté",
+    state: "MG",
+    aliases: ["caete", "caeté", "taua caete"],
+    wikiTitle: "Caeté",
+    flagUrl: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e7/Caet%C3%A9_-_Bandeira_Municipal.PNG/250px-Caet%C3%A9_-_Bandeira_Municipal.PNG"
   }
 ];
+
+/**
+ * Resolve de forma síncrona a bandeira de uma cidade (municipal quando disponível no Brasil,
+ * e bandeira do país como padrão/fallback).
+ */
+export function getCityFlagUrls(
+  cityName: string,
+  countryCode: string
+): { flagUrl: string; countryFlagUrl: string } {
+  const countryFlagUrl = getCountryFlagCdnUrl(countryCode, 80);
+  if ((countryCode || "").toUpperCase() === "BR") {
+    const norm = normalizeText(cityName);
+    const compactName = norm.replace(/\s+/g, "");
+    const match = BR_CITIES.find((item) => {
+      const itemNorm = normalizeText(item.city);
+      const itemCompact = itemNorm.replace(/\s+/g, "");
+      if (itemNorm === norm || itemCompact === compactName) return true;
+      return item.aliases.some((alias) => {
+        const aliasNorm = normalizeText(alias);
+        const aliasCompact = aliasNorm.replace(/\s+/g, "");
+        return (
+          aliasNorm === norm ||
+          aliasCompact === compactName ||
+          (aliasCompact.length >= 4 && compactName.includes(aliasCompact))
+        );
+      });
+    });
+    if (match?.flagUrl) {
+      return { flagUrl: match.flagUrl, countryFlagUrl };
+    }
+  }
+  return { flagUrl: countryFlagUrl, countryFlagUrl };
+}
 
 // Normaliza texto para busca (remove acentos, pontuação, lowercase)
 export function normalizeText(str: string): string {

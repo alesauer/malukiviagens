@@ -263,7 +263,7 @@ export const addFamilyMember = createServerFn({ method: "POST" })
         participatingTrips = selTrips || [];
       }
 
-      const appUrl = (process.env["SITE_URL"] || "https://viagens.sauer.pro.br").replace(/\/+$/, "");
+      const appUrl = (process.env["SITE_URL"] || "https://viagens.gooses.cc").replace(/\/+$/, "");
       const usedPassword = isNewAccount ? (data.password?.trim() || generatedPassword) : null;
       const messageText = buildMemberWelcomeWhatsAppMessage({
         memberName: data.name.trim(),

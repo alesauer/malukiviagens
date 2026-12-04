@@ -4,11 +4,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: malukiviagens-app:latest
-    container_name: malukiviagens-app
     restart: unless-stopped
-    ports:
-      - "${APP_PORT:-8801}:3000"
+    expose:
+      - "3000"
     environment:
       - NODE_ENV=production
       - PORT=3000
@@ -27,11 +25,11 @@ services:
         condition: service_started
     networks:
       - maluki-net
+      - dokploy-network
 
   # 2. Banco de Dados PostgreSQL (Imagem oficial Supabase com RLS e Auth)
   db:
     image: supabase/postgres:15.8.1.085
-    container_name: malukiviagens-db
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432"]
@@ -52,7 +50,6 @@ services:
   # 3. Autenticação GoTrue (Supabase Auth)
   auth:
     image: supabase/gotrue:v2.164.0
-    container_name: malukiviagens-auth
     restart: unless-stopped
     depends_on:
       db:
@@ -83,7 +80,6 @@ services:
   # 4. PostgREST (API REST automática e RLS)
   rest:
     image: postgrest/postgrest:v12.2.3
-    container_name: malukiviagens-rest
     restart: unless-stopped
     depends_on:
       db:
@@ -99,7 +95,6 @@ services:
   # 5. Supabase Storage API (Armazenamento de fotos de capa e comprovantes)
   storage:
     image: supabase/storage-api:v1.14.3
-    container_name: malukiviagens-storage
     restart: unless-stopped
     depends_on:
       db:
@@ -124,10 +119,7 @@ services:
   # 6. Kong API Gateway (Roteamento unificado /auth/v1, /rest/v1, /storage/v1)
   kong:
     image: kong:2.8.1
-    container_name: malukiviagens-kong
     restart: unless-stopped
-    ports:
-      - "${KONG_PORT:-8002}:8000"
     depends_on:
       - auth
       - rest
@@ -149,3 +141,5 @@ volumes:
 networks:
   maluki-net:
     driver: bridge
+  dokploy-network:
+    external: true

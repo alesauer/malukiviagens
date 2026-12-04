@@ -82,7 +82,7 @@ async function queryWikimediaPhotos(term: string, limit = 4): Promise<CoverSugge
     `&gsrlimit=14&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=960&format=json&origin=*`;
 
   const res = await fetch(url, {
-    headers: { "User-Agent": "MalukiViagens/1.0 (https://viagens.sauer.pro.br)" },
+    headers: { "User-Agent": "MalukiViagens/1.0 (https://viagens.gooses.cc)" },
     signal: AbortSignal.timeout(8000),
   });
 
@@ -170,7 +170,7 @@ export const uploadTripCoverFromUrl = createServerFn({ method: "POST" })
     }
 
     const res = await fetch(data.imageUrl, {
-      headers: { "User-Agent": "MalukiViagens/1.0 (https://viagens.sauer.pro.br)" },
+      headers: { "User-Agent": "MalukiViagens/1.0 (https://viagens.gooses.cc)" },
       signal: AbortSignal.timeout(12000),
     });
 

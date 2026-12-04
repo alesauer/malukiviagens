@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Bed, Camera, Check, Images, ImagePlus, Loader2, MapPin, Pencil, Plane, RefreshCw, Shield, Sparkles, Trash2, Compass, Ticket, Utensils, WalletCards, CheckSquare, FileText, PhoneCall, MessageSquare } from "lucide-react";
+import { ArrowLeft, Camera, Check, Images, ImagePlus, Loader2, MapPin, Pencil, RefreshCw, Sparkles, Trash2, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,7 +22,9 @@ import { useFamily } from "@/lib/family";
 import { useTripCover } from "@/lib/album-cover";
 import { useTripRows } from "@/lib/trip-data";
 import { CATEGORIES, brl, daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { TripNavigation } from "@/components/trip/TripNavigation";
+import { isValidTripTab, type TripTabId } from "@/lib/trip-navigation";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,6 +45,9 @@ import {
 } from "@/lib/cover.functions";
 
 export const Route = createFileRoute("/_authenticated/viagens/$id")({
+  validateSearch: (search: Record<string, unknown>): { tab?: TripTabId } => ({
+    tab: isValidTripTab(search.tab) ? search.tab : undefined,
+  }),
   head: () => ({
     meta: [
       { property: "og:type", content: "website" },
@@ -56,21 +61,10 @@ export const Route = createFileRoute("/_authenticated/viagens/$id")({
   component: TripPage,
 });
 
-const TRIP_TABS = [
-  { id: "roteiro", label: "Roteiro", icon: Compass },
-  { id: "hospedagem", label: "Hospedagem", icon: Bed, reservationKinds: ["hospedagem"] as ReservationKind[] },
-  { id: "transporte", label: "Transporte", icon: Plane, reservationKinds: TRANSPORT_KINDS },
-  { id: "restaurante", label: "Restaurante", icon: Utensils, reservationKinds: ["restaurante"] as ReservationKind[] },
-  { id: "ingresso", label: "Ingresso", icon: Ticket, reservationKinds: ["ingresso"] as ReservationKind[] },
-  { id: "seguro", label: "Seguro-viagem", icon: Shield, reservationKinds: ["seguro"] as ReservationKind[] },
-  { id: "gastos", label: "Gastos", icon: WalletCards },
-  { id: "checklist", label: "Checklist", fullLabel: "Checklist e malas", icon: CheckSquare },
-  { id: "documentos", label: "Documentos", icon: FileText },
-  { id: "emergencia", label: "Emergência", icon: PhoneCall },
-] as const;
-
 function TripPage() {
   const { id } = Route.useParams();
+  const { tab: searchTab } = Route.useSearch();
+  const activeTab: TripTabId = searchTab ?? "roteiro";
   const { data: family } = useFamily();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -674,35 +668,39 @@ function TripPage() {
         </DialogContent>
       </Dialog>
 
-      <Tabs defaultValue="roteiro" className="w-full">
-        <TabsList className="flex h-auto w-full justify-start gap-1.5 overflow-x-auto rounded-2xl bg-secondary/80 p-1.5 md:flex-wrap md:gap-2">
-          {TRIP_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const count =
-              "reservationKinds" in tab
-                ? reservations.filter((r) => tab.reservationKinds.includes(r.kind as ReservationKind)).length
-                : null;
-            return (
-              <TabsTrigger
-                key={tab.id}
-                value={tab.id}
-                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs md:text-sm font-semibold transition-all data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-soft"
-              >
-                <Icon className="size-4 shrink-0 text-primary" />
-                <span className="whitespace-nowrap leading-none">
-                  {tab.label}
-                  {"fullLabel" in tab && <span className="hidden lg:inline"> e malas</span>}
-                </span>
-                {count !== null && count > 0 && (
-                  <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary leading-none">
-                    {count}
-                  </span>
-                )}
-              </TabsTrigger>
-            );
-          })}
-        </TabsList>
-        <div className="mt-6">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          if (!isValidTripTab(value)) return;
+          navigate({
+            to: "/viagens/$id",
+            params: { id },
+            search: value === "roteiro" ? {} : { tab: value },
+            replace: true,
+          });
+        }}
+        className="w-full"
+      >
+        <TripNavigation
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            navigate({
+              to: "/viagens/$id",
+              params: { id },
+              search: tab === "roteiro" ? {} : { tab },
+              replace: true,
+            });
+          }}
+          counts={{
+            hospedagem: reservations.filter((r) => r.kind === "hospedagem").length,
+            transporte: reservations.filter((r) => TRANSPORT_KINDS.includes(r.kind as ReservationKind)).length,
+            restaurante: reservations.filter((r) => r.kind === "restaurante").length,
+            ingresso: reservations.filter((r) => r.kind === "ingresso").length,
+            seguro: reservations.filter((r) => r.kind === "seguro").length,
+            checklist: checklist.filter((c) => !c.done).length,
+          }}
+        />
+        <div className="mt-4 md:mt-6">
           <TabsContent value="roteiro">
             <ItineraryTab
               tripId={id}

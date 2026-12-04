@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
+import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
 import { useTripMutations, useTripRows } from "@/lib/trip-data";
 import { DOC_KINDS, fmtDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -431,13 +432,7 @@ export function DocumentsTab({ tripId, familyId }: Props) {
     if (file.size > 25 * 1024 * 1024) { toast.error("Arquivo maior que 25 MB"); return; }
     setBusy(true);
     try {
-      const ext = file.name.split(".").pop()?.toLowerCase() ?? "bin";
-      const path = `${familyId}/${crypto.randomUUID()}.${ext}`;
-      const up = await supabase.storage.from("documents").upload(path, file);
-      if (up.error) throw up.error;
-      const { data: u } = await supabase.auth.getUser();
-      const { error } = await supabase.from("documents").insert({ family_id: familyId, trip_id: tripId, title: file.name.replace(/\.[^.]+$/, ""), kind, file_path: path, file_name: file.name, uploaded_by: u.user?.id ?? null });
-      if (error) throw error;
+      await uploadTripDocument({ familyId, tripId, file, kind });
       qc.invalidateQueries({ queryKey: ["documents", tripId] });
       toast.success("Documento guardado");
     } catch (e) {
@@ -448,9 +443,11 @@ export function DocumentsTab({ tripId, familyId }: Props) {
   }
 
   async function open(doc: { file_path: string; title: string; file_name: string }) {
-    const { data: s, error } = await supabase.storage.from("documents").createSignedUrl(doc.file_path, 300);
-    if (error) { toast.error(error.message); return; }
-    setPreviewDoc({ title: doc.title, fileName: doc.file_name, url: s.signedUrl });
+    try {
+      setPreviewDoc(await createDocumentPreviewUrls(doc));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao abrir documento");
+    }
   }
 
   async function remove(id: string, path: string) {

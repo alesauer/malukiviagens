@@ -21,6 +21,7 @@ import {
   type ReservationKind,
 } from "@/lib/reservation-fields";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
+import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
 
 type Props = { tripId: string; familyId?: string | undefined };
 type ReservationsTabProps = Props & {
@@ -70,24 +71,24 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
 
   async function attach(reservationId: string, list: File[]) {
     if (!familyId) return;
-    const { data: u } = await supabase.auth.getUser();
+    const kind = f.kind === "seguro" ? "seguro" : "voucher";
     for (const file of list) {
       if (file.size > 25 * 1024 * 1024) { toast.error(`${file.name}: maior que 25 MB`); continue; }
-      const ext = file.name.split(".").pop()?.toLowerCase() ?? "bin";
-      const path = `${familyId}/${crypto.randomUUID()}.${ext}`;
-      const up = await supabase.storage.from("documents").upload(path, file);
-      if (up.error) { toast.error(up.error.message); continue; }
-      const kind = f.kind === "seguro" ? "seguro" : "voucher";
-      const { error } = await supabase.from("documents").insert({ family_id: familyId, trip_id: tripId, reservation_id: reservationId, title: file.name.replace(/\.[^.]+$/, ""), kind, file_path: path, file_name: file.name, uploaded_by: u.user?.id ?? null });
-      if (error) toast.error(error.message);
+      try {
+        await uploadTripDocument({ familyId, tripId, file, kind, reservationId });
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Falha ao anexar arquivo");
+      }
     }
     qc.invalidateQueries({ queryKey: ["documents", tripId] });
   }
 
   async function openDoc(doc: { file_path: string; title: string; file_name: string }) {
-    const { data: s, error } = await supabase.storage.from("documents").createSignedUrl(doc.file_path, 300);
-    if (error) { toast.error(error.message); return; }
-    setPreviewDoc({ title: doc.title, fileName: doc.file_name, url: s.signedUrl });
+    try {
+      setPreviewDoc(await createDocumentPreviewUrls(doc));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao abrir arquivo");
+    }
   }
 
   async function save() {

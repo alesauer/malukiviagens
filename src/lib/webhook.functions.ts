@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabase } from "@/integrations/supabase/client";
 import { dispatchWhatsAppViaConfig, parseEvolutionEndpoint } from "@/lib/evolution";
 import { normalizeWhatsApp } from "@/lib/phone";
+import { generateReminderDestinationTip } from "@/lib/ai.functions";
 import {
   buildPersonalizedWhatsAppMessage,
   mergeNotificationSettings,
@@ -122,6 +123,7 @@ export function buildTripWhatsAppMessage({
   activities,
   date,
   daysLeft,
+  destinationTip,
   notificationSettings,
 }: {
   event: WebhookEventKind;
@@ -130,6 +132,7 @@ export function buildTripWhatsAppMessage({
   activities?: WebhookActivityItem[] | undefined;
   date?: string | undefined;
   daysLeft?: number | undefined;
+  destinationTip?: string | undefined;
   notificationSettings?: FamilyNotificationSettings | null | undefined;
 }): string {
   if (notificationSettings) {
@@ -161,6 +164,7 @@ export function buildTripWhatsAppMessage({
       activities: activities || [],
       date,
       daysLeft,
+      destinationTip,
     });
   }
 
@@ -212,13 +216,25 @@ export function buildTripWhatsAppMessage({
   }
 
   if (event === "trip_reminder") {
+    const countdownLine =
+      daysLeft === undefined
+        ? "A sua viagem está chegando!"
+        : daysLeft <= 0
+          ? "É hoje! Sua viagem começa hoje!"
+          : `Faltam apenas *${daysLeft} ${daysLeft === 1 ? "dia" : "dias"}* para a sua viagem!`;
+
+    const tipBlock = destinationTip?.trim()
+      ? `\n\n💡 *Dica de hoje sobre o destino:*\n${destinationTip.trim()}`
+      : "";
+
     return (
       `⏰ *Lembrete de Viagem — ${familyName}*\n\n` +
-      `A sua viagem está chegando!\n\n` +
+      `${countdownLine}\n\n` +
       `🧳 *${trip.title}*\n` +
       `📍 *Destino:* ${trip.destination || "Não informado"}\n` +
-      `📅 *Início:* ${pad(trip.start_date)}\n\n` +
-      `📋 Não esqueça de conferir o checklist de malas e reservas no Maluki Viagens!`
+      `📅 *Início:* ${pad(trip.start_date)}` +
+      tipBlock +
+      `\n\n📋 Não esqueça de conferir o checklist de malas e reservas no Maluki Viagens!`
     );
   }
 
@@ -351,6 +367,46 @@ const DispatchWebhookSchema = z.object({
   targetDate: z.string().optional(),
 });
 
+function computeTripDaysMetrics(startDate: string, endDate: string): { daysCount?: number; daysLeft?: number } {
+  try {
+    const start = new Date(startDate + "T00:00:00Z");
+    const end = new Date(endDate + "T00:00:00Z");
+    const daysCount = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+    const today = new Date(new Date().toISOString().split("T")[0] + "T00:00:00Z");
+    const daysLeft = Math.max(0, Math.round((start.getTime() - today.getTime()) / 86400000));
+    return { daysCount, daysLeft };
+  } catch {
+    return {};
+  }
+}
+
+async function resolveReminderDestinationTip(
+  db: any,
+  familyId: string,
+  tripData: WebhookTripData,
+  daysLeft?: number,
+): Promise<string | undefined> {
+  const { data: acts, error } = await db
+    .from("activities")
+    .select("title, date, time, location, notes")
+    .eq("trip_id", tripData.id)
+    .order("date", { ascending: true })
+    .order("time", { ascending: true, nullsFirst: false })
+    .limit(40);
+
+  if (error) {
+    console.warn("[Webhook] Erro ao buscar roteiro para dica de destino:", error);
+  }
+
+  return generateReminderDestinationTip({
+    db,
+    familyId,
+    trip: tripData,
+    activities: acts || [],
+    daysLeft,
+  });
+}
+
 /**
  * Executa o disparo real do alerta de viagem usando o cliente Supabase fornecido
  * (permite uso tanto por chamadas autenticadas quanto pelo worker automático em background).
@@ -481,13 +537,7 @@ export async function executeTripAlertDispatch(
         }));
       }
 
-      // Calcula a quantidade de dias
-      let daysCount: number | undefined = undefined;
-      try {
-        const start = new Date(trip.start_date);
-        const end = new Date(trip.end_date);
-        daysCount = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
-      } catch { }
+      const { daysCount, daysLeft } = computeTripDaysMetrics(trip.start_date, trip.end_date);
 
       const tripData: WebhookTripData = {
         id: trip.id,
@@ -500,6 +550,11 @@ export async function executeTripAlertDispatch(
         days_count: daysCount,
       };
 
+      const destinationTip =
+        data.event === "trip_reminder"
+          ? await resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
+          : undefined;
+
       // Dados de controle para o n8n
       const control = getControlDataForEvent(data.event);
 
@@ -509,6 +564,8 @@ export async function executeTripAlertDispatch(
         familyName: family.name,
         activities: dailyActivities,
         date: targetDate,
+        daysLeft,
+        destinationTip,
         notificationSettings: famNotif,
       });
 
@@ -650,18 +707,7 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         }));
       }
 
-      let daysCount: number | undefined = undefined;
-      let daysLeft: number | undefined = undefined;
-      try {
-        const start = new Date(trip.start_date + "T00:00:00Z");
-        const end = new Date(trip.end_date + "T00:00:00Z");
-        daysCount = Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
-
-        const today = new Date(new Date().toISOString().split("T")[0] + "T00:00:00Z");
-        daysLeft = Math.max(0, Math.round((start.getTime() - today.getTime()) / 86400000));
-      } catch {
-        // ignora datas inválidas
-      }
+      const { daysCount, daysLeft } = computeTripDaysMetrics(trip.start_date, trip.end_date);
 
       const tripData: WebhookTripData = {
         id: trip.id,
@@ -674,6 +720,11 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         days_count: daysCount,
       };
 
+      const destinationTip =
+        data.event === "trip_reminder"
+          ? await resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
+          : undefined;
+
       const famNotif = family.notification_settings as unknown as FamilyNotificationSettings | null;
       const control = getControlDataForEvent(data.event);
       const formattedMessage = buildTripWhatsAppMessage({
@@ -683,6 +734,7 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         activities: dailyActivities,
         date: targetDate,
         daysLeft,
+        destinationTip,
         notificationSettings: famNotif,
       });
 

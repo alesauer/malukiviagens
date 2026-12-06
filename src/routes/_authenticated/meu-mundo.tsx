@@ -8,6 +8,7 @@ import { useTripCover } from "@/lib/album-cover";
 import { detectLocationFlag } from "@/lib/flags";
 import { daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
 import { TripFlagTitle } from "@/components/trip/LocationFlagBadge";
+import { TripCountdownBadge } from "@/components/trip/TripCountdownBadge";
 import {
   buildWorldMapData,
   type TripSummary,
@@ -390,6 +391,7 @@ function MeuMundoPage() {
                         {fmtDate(trip.start_date, { day: "2-digit", month: "short" })} –{" "}
                         {fmtDate(trip.end_date, { day: "2-digit", month: "short", year: "numeric" })}
                       </p>
+                      <TripCountdownBadge startDate={trip.start_date} endDate={trip.end_date} className="mt-1" />
                     </Link>
                   ))}
                 </div>

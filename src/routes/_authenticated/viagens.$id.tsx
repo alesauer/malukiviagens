@@ -36,6 +36,7 @@ import { ChecklistTab, DocumentsTab, EmergencyTab } from "@/components/trip/Orga
 import { LocationFlagBadge, InlineFlagIcon, TripFlagTitle } from "@/components/trip/LocationFlagBadge";
 import { useFlagDetector } from "@/lib/flags";
 import { TripWeatherPreview } from "@/components/trip/TripWeatherPreview";
+import { TripCountdownBadge } from "@/components/trip/TripCountdownBadge";
 import { dispatchTripWebhook } from "@/lib/webhook.functions";
 import { SendTripNotificationModal } from "@/components/trip/SendTripNotificationModal";
 import {
@@ -345,7 +346,10 @@ function TripPage() {
         ) : null}
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <span className="rounded-full bg-background/20 px-3 py-1 text-xs font-medium">{CATEGORIES[trip.category] ?? trip.category}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-background/20 px-3 py-1 text-xs font-medium">{CATEGORIES[trip.category] ?? trip.category}</span>
+              <TripCountdownBadge startDate={trip.start_date} endDate={trip.end_date} variant="hero" />
+            </div>
             <h1 className="mt-2.5 sm:mt-3 break-words text-2xl sm:text-4xl md:text-5xl font-semibold leading-tight">
               <TripFlagTitle title={trip.title} destination={trip.main_destination} />
             </h1>
@@ -389,7 +393,7 @@ function TripPage() {
           </div>
         </div>
         <dl className="relative mt-4 grid grid-cols-2 gap-2 sm:gap-3 md:mt-8 md:grid-cols-4 md:gap-4">
-          <Stat label={phase === "futura" ? "Faltam" : "Status"} value={phase === "futura" ? `${d} dias` : phase === "em_andamento" ? "Em viagem" : "Realizada"} />
+          <Stat label={phase === "futura" ? (d === 1 ? "Falta" : "Faltam") : "Status"} value={phase === "futura" ? (d === 1 ? "1 dia" : `${d} dias`) : phase === "em_andamento" ? "Em viagem" : "Realizada"} />
           <Stat label="Gasto previsto" value={brl(spent)} />
           <Stat label="Orçamento" value={Number(trip.budget) > 0 ? brl(trip.budget) : "—"} />
           <Stat label="Checklist" value={checklist.length ? `${ckDone}/${checklist.length}` : "—"} />

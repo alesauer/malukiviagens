@@ -50,21 +50,13 @@ export const testAiConnection = createServerFn({ method: "POST" })
     }
   });
 
-async function getActiveAiConfig(context: { userId: string; supabase: any }) {
-  let familyAi: { deepseek_api_key?: string | null; openai_api_key?: string | null; ai_provider?: string | null } | null = null;
-  try {
-    const { data: mems } = await context.supabase
-      .from("family_members")
-      .select("family_id, families(deepseek_api_key, openai_api_key, ai_provider)")
-      .eq("user_id", context.userId)
-      .order("joined_at", { ascending: false })
-      .limit(1);
-    const fam = mems?.[0]?.families as { deepseek_api_key?: string | null; openai_api_key?: string | null; ai_provider?: string | null } | undefined;
-    if (fam) familyAi = fam;
-  } catch {
-    // Ignora se não encontrar
-  }
+type FamilyAiRow = {
+  deepseek_api_key?: string | null;
+  openai_api_key?: string | null;
+  ai_provider?: string | null;
+};
 
+function resolveAiConfigFromFamilyRow(familyAi: FamilyAiRow | null) {
   const preferredProvider = familyAi?.ai_provider || "deepseek";
   const familyDeepseek = familyAi?.deepseek_api_key?.trim() || undefined;
   const familyOpenai = familyAi?.openai_api_key?.trim() || undefined;
@@ -88,6 +80,45 @@ async function getActiveAiConfig(context: { userId: string; supabase: any }) {
   }
 
   return { activeKey, activeProvider, gatewayKey, connectionKey };
+}
+
+function buildAiRequestTarget(cfg: ReturnType<typeof resolveAiConfigFromFamilyRow>) {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+
+  if (cfg.activeKey) {
+    if (cfg.activeProvider === "openai") {
+      headers["Authorization"] = `Bearer ${cfg.activeKey}`;
+      return { endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini", headers };
+    }
+    headers["Authorization"] = `Bearer ${cfg.activeKey}`;
+    return { endpoint: "https://api.deepseek.com/chat/completions", model: "deepseek-chat", headers };
+  }
+
+  headers["Authorization"] = `Bearer ${cfg.gatewayKey}`;
+  headers["X-Connection-Api-Key"] = cfg.connectionKey!;
+  return {
+    endpoint: "https://connector-gateway.lovable.dev/udc_deepseek/chat/completions",
+    model: "deepseek-flash",
+    headers,
+  };
+}
+
+async function getActiveAiConfig(context: { userId: string; supabase: any }) {
+  let familyAi: FamilyAiRow | null = null;
+  try {
+    const { data: mems } = await context.supabase
+      .from("family_members")
+      .select("family_id, families(deepseek_api_key, openai_api_key, ai_provider)")
+      .eq("user_id", context.userId)
+      .order("joined_at", { ascending: false })
+      .limit(1);
+    const fam = mems?.[0]?.families as FamilyAiRow | undefined;
+    if (fam) familyAi = fam;
+  } catch {
+    // Ignora se não encontrar
+  }
+
+  return resolveAiConfigFromFamilyRow(familyAi);
 }
 
 export const askAssistant = createServerFn({ method: "POST" })
@@ -298,3 +329,118 @@ Categorias permitidas para "category": "imperdivel", "passeio", "gastronomia", "
       return { ok: false as const, error: "TIMEOUT" as const, message: `Falha ao consultar IA: ${msg}` };
     }
   });
+
+export interface ReminderActivityInput {
+  title: string;
+  date?: string | null;
+  time?: string | null;
+  location?: string | null;
+  notes?: string | null;
+}
+
+/** Deterministic fallback tip when AI is unavailable, rotating by daysLeft across planned activities. */
+export function buildFallbackDestinationTip(params: {
+  destination?: string | null | undefined;
+  title: string;
+  activities?: ReminderActivityInput[] | undefined;
+  daysLeft?: number | undefined;
+}): string {
+  const dest = params.destination?.trim() || params.title;
+  const acts = (params.activities || []).filter((a) => a.title?.trim());
+  if (acts.length === 0) {
+    return `Para aproveitar ${dest}, vale revisar a previsão do tempo, separar documentos e confirmar horários dos principais passeios do roteiro.`;
+  }
+
+  const idx = Math.abs(params.daysLeft ?? 0) % acts.length;
+  const picked = acts[idx]!;
+  const loc = picked.location?.trim() ? ` (${picked.location.trim()})` : "";
+  return `Sobre o passeio *${picked.title}*${loc} em ${dest}: confirme horários de funcionamento, ingressos antecipados e o melhor horário para ir com tranquilidade.`;
+}
+
+/** Generates a daily destination tip based on the trip itinerary using AI with deterministic fallback. */
+export async function generateReminderDestinationTip(params: {
+  db: any;
+  familyId: string;
+  trip: {
+    title: string;
+    destination?: string | null | undefined;
+    start_date: string;
+    end_date: string;
+  };
+  activities?: ReminderActivityInput[] | undefined;
+  daysLeft?: number | undefined;
+}): Promise<string> {
+  const fallback = buildFallbackDestinationTip({
+    destination: params.trip.destination,
+    title: params.trip.title,
+    activities: params.activities,
+    daysLeft: params.daysLeft,
+  });
+
+  try {
+    const { data: fam } = await params.db
+      .from("families")
+      .select("deepseek_api_key, openai_api_key, ai_provider")
+      .eq("id", params.familyId)
+      .maybeSingle();
+
+    const cfg = resolveAiConfigFromFamilyRow((fam as FamilyAiRow | null) ?? null);
+    if (!cfg.activeKey && (!cfg.gatewayKey || !cfg.connectionKey)) {
+      return fallback;
+    }
+
+    const { endpoint, model, headers } = buildAiRequestTarget(cfg);
+    const acts = (params.activities || []).slice(0, 25);
+    const itinerarySummary =
+      acts.length > 0
+        ? acts
+            .map((a) => {
+              const when = [a.date, a.time].filter(Boolean).join(" ");
+              const where = a.location ? ` @ ${a.location}` : "";
+              return `- ${when ? `[${when}] ` : ""}${a.title}${where}`;
+            })
+            .join("\n")
+        : "Nenhuma atividade cadastrada ainda no roteiro.";
+
+    const dest = params.trip.destination?.trim() || params.trip.title;
+    const daysInfo =
+      params.daysLeft !== undefined ? `Faltam ${params.daysLeft} ${params.daysLeft === 1 ? "dia" : "dias"} para a viagem.` : "";
+
+    const focusAct = acts.length > 0 ? acts[Math.abs(params.daysLeft ?? 0) % acts.length] : undefined;
+    const focusHint = focusAct ? `Dê preferência a uma dica relacionada a "${focusAct.title}"${focusAct.location ? ` (${focusAct.location})` : ""} para variar a cada dia.` : "";
+
+    const prompt =
+      `Viagem: ${params.trip.title}\n` +
+      `Destino: ${dest}\n` +
+      `Período: ${params.trip.start_date} a ${params.trip.end_date}\n` +
+      `${daysInfo}\n` +
+      `Roteiro planejado:\n${itinerarySummary}\n\n` +
+      `${focusHint}\n` +
+      `Escreva UMA dica curta, prática e útil (2 a 3 frases, no máximo 280 caracteres) sobre o destino baseada no roteiro acima, em português do Brasil, pronta para enviar no WhatsApp (sem saudações, sem título e sem listas).`;
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content: "Você é o assistente de viagens da família Maluki. Gere apenas uma dica objetiva e prática sobre o destino baseada no roteiro.",
+          },
+          { role: "user", content: prompt },
+        ],
+        stream: false,
+        max_tokens: 220,
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (!response.ok) return fallback;
+    const res = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+    const text = res.choices?.[0]?.message?.content?.trim();
+    return text || fallback;
+  } catch {
+    return fallback;
+  }
+}

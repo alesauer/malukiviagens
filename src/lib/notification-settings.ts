@@ -126,6 +126,7 @@ export function buildPersonalizedWhatsAppMessage({
   activities = [],
   date,
   daysLeft = 7,
+  destinationTip,
 }: {
   event: "nova_viagem" | "programacao_do_dia" | "lembrete_viagem" | "atualizacao_viagem" | "teste";
   settings: FamilyNotificationSettings;
@@ -147,6 +148,7 @@ export function buildPersonalizedWhatsAppMessage({
   }> | undefined;
   date?: string | undefined;
   daysLeft?: number | undefined;
+  destinationTip?: string | undefined;
 }): string {
   const pad = (d: string) => {
     try {
@@ -259,15 +261,26 @@ export function buildPersonalizedWhatsAppMessage({
     const prefix = s.custom_prefix.trim() || `⏰ *Lembrete de Viagem — ${familyName}*`;
     const suffix = s.custom_suffix.trim() || "📋 Não esqueça de conferir o checklist de malas e reservas!";
 
+    const countdownLine =
+      daysLeft === undefined
+        ? "A sua viagem está chegando!"
+        : daysLeft <= 0
+          ? "É hoje! Sua viagem começa hoje!"
+          : `Faltam apenas *${daysLeft} ${daysLeft === 1 ? "dia" : "dias"}* para a viagem!`;
+
     const parts = [
       prefix,
       "",
-      `Faltam apenas *${daysLeft} ${daysLeft === 1 ? "dia" : "dias"}* para a viagem!`,
+      countdownLine,
       "",
       `🧳 *${trip.title}*`,
       `📍 *Destino:* ${trip.destination || "Não informado"}`,
       `📅 *Início:* ${pad(trip.start_date)}`,
     ];
+
+    if (destinationTip?.trim()) {
+      parts.push("", `💡 *Dica de hoje sobre o destino:*\n${destinationTip.trim()}`);
+    }
 
     if (s.include_checklist_warning) {
       parts.push("", "⚠️ *Atenção:* Revise se os documentos, passaportes e itens da mala já estão concluídos.");

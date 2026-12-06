@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { useTripCover } from "@/lib/album-cover";
 import { fmtDate } from "@/lib/format";
+import { TripCountdownBadge } from "@/components/trip/TripCountdownBadge";
 import type { TripSummary, WorldCountryEntry } from "@/lib/world-map";
 
 type Props = {
@@ -47,6 +48,7 @@ function TripMiniCard({ trip }: { trip: TripSummary }) {
             {fmtDate(trip.start_date, { day: "2-digit", month: "short", year: "numeric" })}
           </span>
         </p>
+        <TripCountdownBadge startDate={trip.start_date} endDate={trip.end_date} className="mt-1.5" />
       </div>
       <ExternalLink className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" />
     </Link>

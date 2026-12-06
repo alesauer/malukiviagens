@@ -42,6 +42,14 @@ export function tripPhase(start: string, end: string, today: Date = new Date()):
   return "em_andamento";
 }
 
+/** Countdown label for upcoming trips starting within 10 days (1..10), or null otherwise. */
+export function soonCountdownLabel(start: string, end: string, today: Date = new Date()): string | null {
+  if (tripPhase(start, end, today) !== "futura") return null;
+  const days = daysUntil(start, today);
+  if (days < 1 || days > 10) return null;
+  return days === 1 ? "Falta 1 dia" : `Faltam ${days} dias`;
+}
+
 export const CATEGORIES: Record<string, string> = {
   ferias: "Férias",
   nacional: "Nacional",

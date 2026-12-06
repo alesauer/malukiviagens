@@ -43,6 +43,16 @@ export function calculateDaysDifference(targetDate: string, baseDate: string): n
 }
 
 /**
+ * Define se o lembrete deve ser enviado hoje:
+ * - Todos os dias durante a contagem regressiva de 10 dias ou menos (1..10)
+ * - Ou nos marcos configurados em `days_in_advance` (ex.: 15, 30 dias antes)
+ */
+export function shouldSendReminderForDay(daysLeft: number, daysInAdvance: number[]): boolean {
+  if (daysLeft >= 1 && daysLeft <= 10) return true;
+  return daysInAdvance.includes(daysLeft);
+}
+
+/**
  * Processa a varredura e o disparo automático de todos os alertas ativos:
  * 1. Programação do dia para viagens que estão acontecendo hoje
  * 2. Lembretes de contagem regressiva para viagens futuras nos dias configurados
@@ -162,7 +172,7 @@ export async function processAllAutomatedAlerts(
           const daysLeft = calculateDaysDifference(trip.start_date, todayStr);
           const daysInAdvance = settings.lembrete_viagem.days_in_advance || [15, 7, 1];
 
-          if (daysInAdvance.includes(daysLeft)) {
+          if (shouldSendReminderForDay(daysLeft, daysInAdvance)) {
             const targetKey = `reminder_${daysLeft}_days`;
 
             const { data: alreadySent } = await clientDb

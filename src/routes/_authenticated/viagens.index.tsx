@@ -20,6 +20,7 @@ import { useFlagDetector } from "@/lib/flags";
 import { LocationFlagBadge, InlineFlagIcon, TripFlagTitle } from "@/components/trip/LocationFlagBadge";
 import { createDefaultTripChecklist } from "@/lib/checklist-template";
 import { TripWeatherPreview } from "@/components/trip/TripWeatherPreview";
+import { TripCountdownBadge } from "@/components/trip/TripCountdownBadge";
 import { dispatchTripWebhook } from "@/lib/webhook.functions";
 import {
   searchTripCoverSuggestions,
@@ -252,7 +253,10 @@ function TripCard({ trip }: { trip: Trip }) {
     <Link to="/viagens/$id" params={{ id: trip.id }} className="block overflow-hidden rounded-2xl border bg-card shadow-soft transition hover:-translate-y-0.5 hover:border-primary/40">
       {cover && <img src={cover} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-40 w-full object-cover" />}
       <div className="p-5">
-      <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-medium">{CATEGORIES[trip.category] ?? trip.category}</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="rounded-full bg-secondary px-2.5 py-1 text-xs font-medium">{CATEGORIES[trip.category] ?? trip.category}</span>
+        <TripCountdownBadge startDate={trip.start_date} endDate={trip.end_date} />
+      </div>
       <h3 className="mt-3 text-xl font-semibold">
         <TripFlagTitle title={trip.title} destination={trip.main_destination} />
       </h3>

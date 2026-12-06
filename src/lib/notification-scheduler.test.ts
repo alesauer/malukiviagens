@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateDaysDifference, getTodayDateString } from "./notification-scheduler";
+import { calculateDaysDifference, getTodayDateString, shouldSendReminderForDay } from "./notification-scheduler";
 
 describe("notification-scheduler", () => {
   it("calculateDaysDifference calculates positive remaining days correctly", () => {
@@ -20,6 +20,15 @@ describe("notification-scheduler", () => {
   it("getTodayDateString returns valid YYYY-MM-DD format", () => {
     const today = getTodayDateString();
     expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("shouldSendReminderForDay triggers daily for 10 days or less and on configured milestones", () => {
+    expect(shouldSendReminderForDay(10, [15, 7, 1])).toBe(true);
+    expect(shouldSendReminderForDay(4, [15, 7, 1])).toBe(true);
+    expect(shouldSendReminderForDay(1, [15, 7, 1])).toBe(true);
+    expect(shouldSendReminderForDay(15, [15, 7, 1])).toBe(true);
+    expect(shouldSendReminderForDay(11, [15, 7, 1])).toBe(false);
+    expect(shouldSendReminderForDay(0, [15, 7, 1])).toBe(false);
   });
 });
 

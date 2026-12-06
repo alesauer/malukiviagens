@@ -96,6 +96,20 @@ describe("webhook.functions.ts", () => {
     expect(msg).toContain("checklist");
   });
 
+  it("builds trip reminder message with countdown and daily destination tip", () => {
+    const msg = buildTripWhatsAppMessage({
+      event: "trip_reminder",
+      trip: sampleTrip,
+      familyName: "Família Maluki",
+      daysLeft: 5,
+      destinationTip: "Leve casaco para o passeio no Lago Negro no fim da tarde.",
+    });
+
+    expect(msg).toContain("Faltam apenas *5 dias*");
+    expect(msg).toContain("Dica de hoje sobre o destino");
+    expect(msg).toContain("Lago Negro");
+  });
+
   it("builds trip updated message", () => {
     const msg = buildTripWhatsAppMessage({
       event: "trip_updated",

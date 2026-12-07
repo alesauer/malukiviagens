@@ -108,6 +108,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
   const [selectedId, setSelectedId] = useState<AddItemOptionId>("atividade");
   const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState<string>("Lendo…");
   const [ocrFilledFile, setOcrFilledFile] = useState<string | null>(null);
   const [addToTimeline, setAddToTimeline] = useState(true);
   const [timelineDay, setTimelineDay] = useState<string>(days[0] ?? "__undated__");
@@ -176,9 +177,11 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     }
 
     setOcrLoading(true);
+    setOcrStatus("Lendo arquivo…");
     setOcrFilledFile(null);
     try {
-      const payload = await prepareDocumentForOcr(file);
+      const payload = await prepareDocumentForOcr(file, (msg) => setOcrStatus(msg));
+      setOcrStatus("Extraindo dados com IA…");
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData.session?.access_token;
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
@@ -604,7 +607,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
                           {ocrLoading ? (
                             <>
                               <Loader2 className="size-3.5 animate-spin text-primary" />
-                              Lendo…
+                              {ocrStatus}
                             </>
                           ) : (
                             <>

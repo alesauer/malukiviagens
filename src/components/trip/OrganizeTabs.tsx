@@ -4,6 +4,7 @@ import {
   CheckCheck,
   Download,
   FileText,
+  Pencil,
   Phone,
   Plus,
   Sparkles,
@@ -28,7 +29,9 @@ import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
 import { useTripMutations, useTripRows } from "@/lib/trip-data";
 import { DOC_KINDS, fmtDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -492,6 +495,27 @@ export function EmergencyTab({ tripId, familyId }: Props) {
   const { data = [] } = useTripRows("emergency_contacts", tripId);
   const m = useTripMutations("emergency_contacts", tripId, familyId);
   const [f, setF] = useState({ name: "", phone: "", notes: "" });
+  const [editingContact, setEditingContact] = useState<(typeof data)[number] | null>(null);
+  const [editForm, setEditForm] = useState({ name: "", phone: "", notes: "" });
+
+  function openEditContact(c: (typeof data)[number]) {
+    setEditingContact(c);
+    setEditForm({ name: c.name || "", phone: c.phone || "", notes: c.notes || "" });
+  }
+
+  async function saveEditContact(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingContact) return;
+    await m.update.mutateAsync({
+      id: editingContact.id,
+      name: editForm.name.trim(),
+      phone: editForm.phone.trim(),
+      notes: editForm.notes.trim() || null,
+    });
+    toast.success("Contato atualizado!");
+    setEditingContact(null);
+  }
+
   return (
     <div className="space-y-4">
       <form className="grid gap-2 rounded-2xl border bg-card p-4 shadow-soft sm:grid-cols-[1fr_180px_1fr_auto]" onSubmit={(e) => { e.preventDefault(); m.add.mutate({ name: f.name, phone: f.phone, notes: f.notes || null }, { onSuccess: () => setF({ name: "", phone: "", notes: "" }) }); }}>
@@ -502,16 +526,40 @@ export function EmergencyTab({ tripId, familyId }: Props) {
       </form>
       <div className="grid gap-3 sm:grid-cols-2">
         {data.map((c) => (
-          <div key={c.id} className="flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-soft">
-            <div className="flex-1">
-              <p className="font-semibold">{c.name}</p>
-              <p className="text-sm text-muted-foreground">{c.phone}{c.notes ? ` · ${c.notes}` : ""}</p>
+          <div key={c.id} className="flex items-center gap-2 rounded-2xl border bg-card p-4 shadow-soft">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold truncate">{c.name}</p>
+              <p className="text-sm text-muted-foreground truncate">{c.phone}{c.notes ? ` · ${c.notes}` : ""}</p>
             </div>
-            <Button asChild size="icon" className="rounded-full" aria-label={`Ligar para ${c.name}`}><a href={`tel:${c.phone}`}><Phone /></a></Button>
-            <Button variant="ghost" size="icon" aria-label="Remover" onClick={() => m.remove.mutate(c.id)}><Trash2 /></Button>
+            <Button asChild size="icon" className="rounded-full shrink-0" aria-label={`Ligar para ${c.name}`}><a href={`tel:${c.phone}`}><Phone /></a></Button>
+            <Button variant="ghost" size="icon" aria-label="Editar" onClick={() => openEditContact(c)}><Pencil className="size-4" /></Button>
+            <Button variant="ghost" size="icon" aria-label="Remover" onClick={() => m.remove.mutate(c.id)}><Trash2 className="size-4" /></Button>
           </div>
         ))}
       </div>
+      <Dialog open={!!editingContact} onOpenChange={(v) => { if (!v) setEditingContact(null); }}>
+        <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
+          <DialogHeader><DialogTitle className="font-display text-xl">Editar contato</DialogTitle></DialogHeader>
+          <form onSubmit={saveEditContact} className="space-y-3 pt-1">
+            <div className="space-y-1">
+              <Label htmlFor="edit-emg-name">Nome *</Label>
+              <Input id="edit-emg-name" required value={editForm.name} onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="edit-emg-phone">Telefone *</Label>
+              <Input id="edit-emg-phone" required type="tel" value={editForm.phone} onChange={(e) => setEditForm((p) => ({ ...p, phone: e.target.value }))} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="edit-emg-notes">Observação</Label>
+              <Input id="edit-emg-notes" value={editForm.notes} onChange={(e) => setEditForm((p) => ({ ...p, notes: e.target.value }))} />
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setEditingContact(null)}>Cancelar</Button>
+              <Button type="submit" className="rounded-full">Salvar</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

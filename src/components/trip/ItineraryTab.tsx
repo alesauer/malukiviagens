@@ -600,7 +600,13 @@ export function ItineraryTab({
           </ul>
         )}
         <div className="mt-3">
-          <QuickAdd onAdd={(r) => m.add.mutate({ ...r, date: null })} />
+          <button
+            type="button"
+            onClick={() => setDayAddTarget("__undated__")}
+            className="flex items-center gap-1.5 px-2 text-sm font-medium text-primary hover:underline cursor-pointer"
+          >
+            <Plus className="size-4" /> Adicionar atividade
+          </button>
         </div>
       </section>
 

@@ -157,7 +157,12 @@ export function AddTripItemDialog({
 
   function resetFormState(nextId: AddItemOptionId = "atividade") {
     const opt = ADD_ITEM_OPTIONS.find((o) => o.id === nextId) ?? ADD_ITEM_OPTIONS[0]!;
-    const targetDay = defaultDate && days.includes(defaultDate) ? defaultDate : (days[0] ?? "__undated__");
+    const targetDay =
+      defaultDate === "__undated__"
+        ? "__undated__"
+        : defaultDate && days.includes(defaultDate)
+          ? defaultDate
+          : (days[0] ?? "__undated__");
     setSelectedId(nextId);
     setShowMoreDetails(false);
     setOcrLoading(false);
@@ -170,7 +175,7 @@ export function AddTripItemDialog({
       title: "",
       provider: "",
       confirmation_code: "",
-      starts_at: defaultDate ? `${defaultDate}T09:00` : "",
+      starts_at: defaultDate && defaultDate !== "__undated__" ? `${defaultDate}T09:00` : "",
       ends_at: "",
       cost: "",
       address: "",

@@ -1,5 +1,28 @@
 import { useState } from "react";
-import { Check, Clock, Compass, MapPin, Plus, Sparkles, Ticket, Trash2, CalendarPlus, Calendar, Pencil } from "lucide-react";
+import {
+  Bed,
+  Bus,
+  Car,
+  Check,
+  CheckSquare,
+  Clock,
+  Compass,
+  FileText,
+  MapPin,
+  PhoneCall,
+  Plane,
+  Plus,
+  Shield,
+  Sparkles,
+  Ticket,
+  Trash2,
+  CalendarPlus,
+  Calendar,
+  Pencil,
+  Utensils,
+  WalletCards,
+  type LucideIcon,
+} from "lucide-react";
 import { mapsHref } from "@/components/trip/MoneyTabs";
 import { useTripMutations, useTripRows } from "@/lib/trip-data";
 import { RESERVATION_KINDS, brl, fmtLongDay, tripDays } from "@/lib/format";
@@ -62,6 +85,31 @@ function getMatchingReservation(
     const words = aTitle.split(/\s+/).filter((w) => w.length > 4);
     return words.some((w) => rTitle.includes(w));
   });
+}
+
+const RESERVATION_ICONS: Record<string, LucideIcon> = {
+  hospedagem: Bed,
+  voo: Plane,
+  onibus: Bus,
+  carro: Car,
+  restaurante: Utensils,
+  ingresso: Ticket,
+  seguro: Shield,
+};
+
+function getActivityTypeIcon(
+  activity: { title: string; notes?: string | null },
+  reservations: Array<{ title: string; confirmation_code?: string | null; kind?: string }>,
+): LucideIcon {
+  const matched = getMatchingReservation(activity, reservations);
+  if (matched?.kind && RESERVATION_ICONS[matched.kind]) {
+    return RESERVATION_ICONS[matched.kind]!;
+  }
+  if (activity.title.startsWith("Checklist:")) return CheckSquare;
+  if (activity.title.startsWith("Documento:")) return FileText;
+  if (activity.title.startsWith("Emergência:")) return PhoneCall;
+  if (activity.notes?.startsWith("Gasto (")) return WalletCards;
+  return Compass;
 }
 
 export function ItineraryTab({
@@ -190,9 +238,11 @@ export function ItineraryTab({
               <span className="text-sm capitalize text-muted-foreground">{fmtLongDay(day)}</span>
             </header>
             <ul className="space-y-2">
-              {itineraryReservations(res).filter((r) => r.starts_at && localDay(r.starts_at) === day).map((r) => (
+              {itineraryReservations(res).filter((r) => r.starts_at && localDay(r.starts_at) === day).map((r) => {
+                const ResIcon = RESERVATION_ICONS[r.kind] ?? Ticket;
+                return (
                 <li key={r.id} className="flex items-start gap-3 rounded-xl bg-secondary/60 px-2 py-2">
-                  <Ticket className="mt-0.5 size-5 shrink-0 text-accent" />
+                  <ResIcon className="mt-0.5 size-5 shrink-0 text-accent" />
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">{r.title} <span className="text-xs font-normal text-muted-foreground">· {RESERVATION_KINDS[r.kind] ?? "Reserva"}</span></p>
                     <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
@@ -204,8 +254,11 @@ export function ItineraryTab({
                     </p>
                   </div>
                 </li>
-              ))}
-              {items.map((a) => (
+                );
+              })}
+              {items.map((a) => {
+                const TypeIcon = getActivityTypeIcon(a, res);
+                return (
                 <li key={a.id} className="group flex items-start gap-3 rounded-xl px-2 py-2 hover:bg-muted">
                   <button
                     aria-label={a.done ? "Desmarcar" : "Marcar como feito"}
@@ -214,6 +267,9 @@ export function ItineraryTab({
                   >
                     {a.done && <Check className="size-3" />}
                   </button>
+                  <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                    <TypeIcon className="size-3.5" />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <p className={cn("font-medium", a.done && "text-muted-foreground line-through")}>{a.title}</p>
                     {a.notes && (
@@ -256,7 +312,8 @@ export function ItineraryTab({
                     </Button>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
             <QuickAdd onAdd={(r) => m.add.mutate({ ...r, date: day })} />
           </section>
@@ -288,6 +345,7 @@ export function ItineraryTab({
             {undated.map((a) => {
               const matchingRes = getMatchingReservation(a, res);
               const isFromRes = !!matchingRes || (a.notes && /reserva|passaporte|voucher|ingresso/i.test(a.notes));
+              const TypeIcon = getActivityTypeIcon(a, res);
 
               return (
                 <li
@@ -296,6 +354,9 @@ export function ItineraryTab({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
+                        <TypeIcon className="size-3.5" />
+                      </span>
                       <span className="font-semibold text-sm text-foreground">{a.title}</span>
                       {isFromRes && (
                         <Badge

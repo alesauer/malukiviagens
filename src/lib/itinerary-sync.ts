@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { reservationFields } from "@/lib/reservation-fields";
+import { getActivityOrder, withActivityOrder } from "@/lib/itinerary-order";
+import { buildTimelineActivitiesForReservation, reservationFields } from "@/lib/reservation-fields";
 
 export type LinkedTimelineSource =
   | { type: "reservation"; id?: string; kind: string; title: string; confirmation_code?: string | null }
@@ -98,4 +99,77 @@ export async function deleteLinkedTimelineActivities(
     console.error("[itinerary-sync] Erro ao remover atividades vinculadas:", delErr);
   }
   await qc.invalidateQueries({ queryKey: ["activities", tripId] });
+}
+
+/** Syncs linked timeline activities when a reservation is edited (from timeline or organization). */
+export async function syncLinkedTimelineActivitiesOnReservationUpdate(params: {
+  tripId: string;
+  previous: { id: string; kind: string; title: string; confirmation_code?: string | null };
+  next: {
+    kind: string;
+    title: string;
+    starts_at: string;
+    ends_at: string;
+    provider?: string;
+    confirmation_code?: string;
+    address?: string;
+    cost?: number;
+  };
+  qc: QueryClient;
+}) {
+  const { data: acts, error } = await supabase
+    .from("activities")
+    .select("id, title, notes")
+    .eq("trip_id", params.tripId);
+
+  if (error || !acts || acts.length === 0) return;
+
+  const ids = findLinkedActivityIds(acts, {
+    type: "reservation",
+    id: params.previous.id,
+    kind: params.previous.kind,
+    title: params.previous.title,
+    confirmation_code: params.previous.confirmation_code,
+  });
+
+  if (ids.length === 0) return;
+
+  const entries = buildTimelineActivitiesForReservation({
+    kind: params.next.kind,
+    title: params.next.title,
+    starts_at: params.next.starts_at,
+    ends_at: params.next.ends_at,
+    provider: params.next.provider,
+    confirmation_code: params.next.confirmation_code,
+    address: params.next.address,
+    cost: params.next.cost,
+  });
+
+  const endLabel = reservationFields(params.next.kind).end;
+  const endSuffix = endLabel ? ` (${endLabel})` : null;
+
+  await Promise.all(
+    ids.map(async (actId) => {
+      const existing = acts.find((a) => a.id === actId);
+      const isEndEntry = endSuffix && existing?.title.trim().endsWith(endSuffix) && entries.length > 1;
+      const target = isEndEntry ? entries[1]! : entries[0]!;
+      const ord = getActivityOrder(existing?.notes);
+      const baseNotes = [target.notes, `[ref:${params.previous.id}]`].filter(Boolean).join(" ");
+      const finalNotes = ord !== null ? withActivityOrder(baseNotes, ord) : baseNotes;
+
+      await supabase
+        .from("activities")
+        .update({
+          title: target.title,
+          date: target.date,
+          time: target.time,
+          location: target.location,
+          estimated_cost: target.estimated_cost,
+          notes: finalNotes,
+        })
+        .eq("id", actId);
+    }),
+  );
+
+  await params.qc.invalidateQueries({ queryKey: ["activities", params.tripId] });
 }

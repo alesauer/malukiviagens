@@ -73,8 +73,13 @@ type Props = {
 
 function getMatchingReservation(
   activity: { title: string; notes?: string | null },
-  reservations: Array<{ title: string; confirmation_code?: string | null; kind?: string }>
+  reservations: Array<{ id?: string; title: string; confirmation_code?: string | null; kind?: string }>
 ) {
+  const refMatch = activity.notes?.match(/\[ref:([^\]]+)\]/);
+  if (refMatch?.[1]) {
+    const byId = reservations.find((r) => r.id === refMatch[1]);
+    if (byId) return byId;
+  }
   const clean = (s: string) =>
     s
       .toLowerCase()

@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
 import { RESERVATION_KINDS } from "@/lib/format";
+import { syncLinkedTimelineActivitiesOnReservationUpdate } from "@/lib/itinerary-sync";
 import {
   applicableReservationValues,
   reservationFields,
@@ -134,6 +135,26 @@ export function ReservationDetailDialog({ reservation, onClose, tripId, familyId
         address: values.address.trim() || null,
         maps_url: values.maps_url.trim() || null,
         paid: form.paid,
+      });
+      await syncLinkedTimelineActivitiesOnReservationUpdate({
+        tripId,
+        previous: {
+          id: reservation.id,
+          kind: reservation.kind,
+          title: reservation.title,
+          confirmation_code: reservation.confirmation_code,
+        },
+        next: {
+          kind: form.kind,
+          title: form.title.trim(),
+          starts_at: form.starts_at,
+          ends_at: values.ends_at,
+          provider: values.provider,
+          confirmation_code: values.confirmation_code,
+          address: values.address,
+          cost: Number(form.cost || 0),
+        },
+        qc,
       });
       toast.success("Reserva atualizada!");
       onClose();

@@ -9,6 +9,7 @@ import {
   Compass,
   FileText,
   MapPin,
+  Paperclip,
   PhoneCall,
   Plane,
   Plus,
@@ -50,6 +51,9 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { HIDDEN_FROM_ITINERARY_TAG, itineraryReservations } from "@/lib/reservation-fields";
 import { SuggestItineraryModal } from "@/components/trip/SuggestItineraryModal";
+import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
+import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
+import { createDocumentPreviewUrls } from "@/lib/documents";
 
 type Props = {
   tripId: string;
@@ -124,7 +128,10 @@ export function ItineraryTab({
   const { data = [] } = useTripRows("activities", tripId);
   const m = useTripMutations("activities", tripId, familyId);
   const { data: res = [] } = useTripRows("reservations", tripId);
+  const { data: docs = [] } = useTripRows("documents", tripId);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [selectedRes, setSelectedRes] = useState<ReservationRow | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<PreviewDocument | null>(null);
   const [editingActivity, setEditingActivity] = useState<(typeof data)[0] | null>(null);
   const [editForm, setEditForm] = useState({
     title: "",
@@ -134,6 +141,27 @@ export function ItineraryTab({
     cost: "",
     notes: "",
   });
+
+  async function openTimelineItem(activity: (typeof data)[0]) {
+    const matchedRes = getMatchingReservation(activity, res);
+    if (matchedRes) {
+      setSelectedRes(matchedRes);
+      return;
+    }
+    if (activity.title.startsWith("Documento: ")) {
+      const fileName = activity.title.replace("Documento: ", "").trim();
+      const matchedDoc = docs.find((d) => d.file_name === fileName || d.title === fileName);
+      if (matchedDoc) {
+        try {
+          setPreviewDoc(await createDocumentPreviewUrls(matchedDoc));
+          return;
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Falha ao abrir documento");
+        }
+      }
+    }
+    openEditModal(activity);
+  }
 
   function openEditModal(activity: (typeof data)[0], defaultDay?: string) {
     setEditingActivity(activity);
@@ -240,17 +268,29 @@ export function ItineraryTab({
             <ul className="space-y-2">
               {itineraryReservations(res).filter((r) => r.starts_at && localDay(r.starts_at) === day).map((r) => {
                 const ResIcon = RESERVATION_ICONS[r.kind] ?? Ticket;
+                const resDocsCount = docs.filter((d) => d.reservation_id === r.id).length;
                 return (
                 <li key={r.id} className="flex items-start gap-3 rounded-xl bg-secondary/60 px-2 py-2">
                   <ResIcon className="mt-0.5 size-5 shrink-0 text-accent" />
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium">{r.title} <span className="text-xs font-normal text-muted-foreground">· {RESERVATION_KINDS[r.kind] ?? "Reserva"}</span></p>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRes(r)}
+                      className="text-left font-medium hover:text-primary transition-colors cursor-pointer"
+                    >
+                      {r.title} <span className="text-xs font-normal text-muted-foreground">· {RESERVATION_KINDS[r.kind] ?? "Reserva"}</span>
+                    </button>
                     <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1"><Clock className="size-3" />{localTime(r.starts_at)}</span>
                       {(r.address || r.maps_url) && (
                         <a className="flex items-center gap-1 hover:text-primary" target="_blank" rel="noreferrer" href={mapsHref(r)}><MapPin className="size-3" />{r.address || "Mapa"}</a>
                       )}
                       {r.confirmation_code && <span>Cód. {r.confirmation_code}</span>}
+                      {resDocsCount > 0 && (
+                        <button type="button" onClick={() => setSelectedRes(r)} className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer">
+                          <Paperclip className="size-3" />{resDocsCount} {resDocsCount === 1 ? "anexo" : "anexos"}
+                        </button>
+                      )}
                     </p>
                   </div>
                 </li>
@@ -258,6 +298,8 @@ export function ItineraryTab({
               })}
               {items.map((a) => {
                 const TypeIcon = getActivityTypeIcon(a, res);
+                const matchedRes = getMatchingReservation(a, res);
+                const matchedDocsCount = matchedRes ? docs.filter((d) => d.reservation_id === matchedRes.id).length : 0;
                 return (
                 <li key={a.id} className="group flex items-start gap-3 rounded-xl px-2 py-2 hover:bg-muted">
                   <button
@@ -271,7 +313,13 @@ export function ItineraryTab({
                     <TypeIcon className="size-3.5" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className={cn("font-medium", a.done && "text-muted-foreground line-through")}>{a.title}</p>
+                    <button
+                      type="button"
+                      onClick={() => void openTimelineItem(a)}
+                      className={cn("text-left font-medium hover:text-primary transition-colors cursor-pointer", a.done && "text-muted-foreground line-through")}
+                    >
+                      {a.title}
+                    </button>
                     {a.notes && (
                       <p className="text-xs text-muted-foreground/85 line-clamp-2 mt-0.5 italic">
                         {a.notes}
@@ -285,6 +333,11 @@ export function ItineraryTab({
                         </a>
                       )}
                       {Number(a.estimated_cost) > 0 && <span>{brl(a.estimated_cost)}</span>}
+                      {matchedDocsCount > 0 && (
+                        <button type="button" onClick={() => void openTimelineItem(a)} className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer">
+                          <Paperclip className="size-3" />{matchedDocsCount} {matchedDocsCount === 1 ? "anexo" : "anexos"}
+                        </button>
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-1 opacity-70 sm:opacity-0 transition group-hover:opacity-100 sm:group-focus-within:opacity-100 shrink-0">
@@ -292,9 +345,9 @@ export function ItineraryTab({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      aria-label="Editar atividade"
-                      title="Editar atividade"
-                      onClick={() => openEditModal(a)}
+                      aria-label="Visualizar e editar"
+                      title="Visualizar e editar"
+                      onClick={() => void openTimelineItem(a)}
                       className="size-8 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors"
                     >
                       <Pencil className="size-4" />
@@ -357,7 +410,13 @@ export function ItineraryTab({
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
                         <TypeIcon className="size-3.5" />
                       </span>
-                      <span className="font-semibold text-sm text-foreground">{a.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => void openTimelineItem(a)}
+                        className="font-semibold text-sm text-foreground hover:text-primary transition-colors text-left cursor-pointer"
+                      >
+                        {a.title}
+                      </button>
                       {isFromRes && (
                         <Badge
                           variant="secondary"
@@ -587,6 +646,14 @@ export function ItineraryTab({
           )}
         </DialogContent>
       </Dialog>
+
+      <ReservationDetailDialog
+        reservation={selectedRes}
+        onClose={() => setSelectedRes(null)}
+        tripId={tripId}
+        familyId={familyId}
+      />
+      <DocumentPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   );
 }

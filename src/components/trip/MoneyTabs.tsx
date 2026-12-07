@@ -21,6 +21,7 @@ import {
   type ReservationKind,
 } from "@/lib/reservation-fields";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
+import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
 import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
 
 type Props = { tripId: string; familyId?: string | undefined };
@@ -34,14 +35,6 @@ type ReservationsTabProps = Props & {
 };
 
 const kindIcon: Record<string, typeof Bed> = { hospedagem: Bed, voo: Plane, onibus: Bus, carro: Car, restaurante: Utensils, ingresso: Ticket, seguro: Shield };
-
-function isoToLocalInput(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 function fmtDateTime(iso: string | null | undefined): string {
   if (!iso) return "";
@@ -64,67 +57,7 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
   const [files, setFiles] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<PreviewDocument | null>(null);
-  const [editingRes, setEditingRes] = useState<(typeof data)[number] | null>(null);
-  const [editResForm, setEditResForm] = useState({
-    kind: "hospedagem" as ReservationKind,
-    title: "",
-    provider: "",
-    confirmation_code: "",
-    starts_at: "",
-    ends_at: "",
-    cost: "",
-    address: "",
-    maps_url: "",
-    paid: false,
-  });
-  const [editSaving, setEditSaving] = useState(false);
-
-  function openEditRes(r: (typeof data)[number]) {
-    setEditingRes(r);
-    setEditResForm({
-      kind: r.kind as ReservationKind,
-      title: r.title || "",
-      provider: r.provider || "",
-      confirmation_code: r.confirmation_code || "",
-      starts_at: isoToLocalInput(r.starts_at),
-      ends_at: isoToLocalInput(r.ends_at),
-      cost: r.cost && Number(r.cost) > 0 ? String(r.cost) : "",
-      address: r.address || "",
-      maps_url: r.maps_url || "",
-      paid: Boolean(r.paid),
-    });
-  }
-
-  async function saveEditRes(e: React.FormEvent) {
-    e.preventDefault();
-    if (!editingRes) return;
-    if (!editResForm.title.trim()) {
-      toast.error("Informe o título da reserva.");
-      return;
-    }
-    setEditSaving(true);
-    try {
-      const values = applicableReservationValues(editResForm.kind, editResForm);
-      await m.update.mutateAsync({
-        id: editingRes.id,
-        title: editResForm.title.trim(),
-        provider: values.provider.trim() || null,
-        confirmation_code: values.confirmation_code.trim() || null,
-        starts_at: editResForm.starts_at ? new Date(editResForm.starts_at).toISOString() : null,
-        ends_at: values.ends_at ? new Date(values.ends_at).toISOString() : null,
-        cost: Number(editResForm.cost || 0),
-        address: values.address.trim() || null,
-        maps_url: values.maps_url.trim() || null,
-        paid: editResForm.paid,
-      });
-      toast.success("Reserva atualizada!");
-      setEditingRes(null);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Erro ao atualizar reserva.");
-    } finally {
-      setEditSaving(false);
-    }
-  }
+  const [editingRes, setEditingRes] = useState<ReservationRow | null>(null);
   const allowedKinds = kinds && kinds.length > 0 ? kinds : kind ? [kind] : undefined;
   const [kindFilter, setKindFilter] = useState<ReservationKind | "all">("all");
   const initialKind: ReservationKind = allowedKinds?.[0] ?? "hospedagem";
@@ -372,7 +305,7 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
               <div className="min-w-0 flex-1">
                 <button
                   type="button"
-                  onClick={() => openEditRes(r)}
+                  onClick={() => setEditingRes(r)}
                   className="text-left font-semibold text-sm sm:text-base leading-snug hover:text-primary transition-colors cursor-pointer"
                 >
                   {r.title}
@@ -412,7 +345,7 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
                 <button
                   type="button"
                   aria-label="Visualizar e editar"
-                  onClick={() => openEditRes(r)}
+                  onClick={() => setEditingRes(r)}
                   className="p-1.5 text-muted-foreground hover:text-primary"
                 >
                   <Pencil className="size-4" />
@@ -423,146 +356,12 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
           </div>
         );
       })}
-      <Dialog open={!!editingRes} onOpenChange={(v) => { if (!v) setEditingRes(null); }}>
-        <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[88dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
-          {editingRes && (() => {
-            const ef = reservationFields(editResForm.kind);
-            const attachedDocs = docs.filter((d) => d.reservation_id === editingRes.id);
-            return (
-              <>
-                <DialogHeader>
-                  <DialogTitle className="font-display text-xl">
-                    {RESERVATION_KINDS[editingRes.kind] ?? "Reserva"} · Detalhes
-                  </DialogTitle>
-                </DialogHeader>
-                <form onSubmit={saveEditRes} className="space-y-3 pt-1">
-                  <div className="space-y-1">
-                    <Label htmlFor="edit-res-title">{ef.title} *</Label>
-                    <Input
-                      id="edit-res-title"
-                      required
-                      value={editResForm.title}
-                      onChange={(e) => setEditResForm((p) => ({ ...p, title: e.target.value }))}
-                    />
-                  </div>
-                  {(ef.provider || ef.code) && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {ef.provider && (
-                        <div className="space-y-1">
-                          <Label htmlFor="edit-res-provider">{ef.provider}</Label>
-                          <Input
-                            id="edit-res-provider"
-                            value={editResForm.provider}
-                            onChange={(e) => setEditResForm((p) => ({ ...p, provider: e.target.value }))}
-                          />
-                        </div>
-                      )}
-                      {ef.code && (
-                        <div className="space-y-1">
-                          <Label htmlFor="edit-res-code">{ef.code}</Label>
-                          <Input
-                            id="edit-res-code"
-                            value={editResForm.confirmation_code}
-                            onChange={(e) => setEditResForm((p) => ({ ...p, confirmation_code: e.target.value }))}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="edit-res-start">{ef.start}</Label>
-                      <Input
-                        id="edit-res-start"
-                        type="datetime-local"
-                        value={editResForm.starts_at}
-                        onChange={(e) => setEditResForm((p) => ({ ...p, starts_at: e.target.value }))}
-                      />
-                    </div>
-                    {ef.end && (
-                      <div className="space-y-1">
-                        <Label htmlFor="edit-res-end">{ef.end}</Label>
-                        <Input
-                          id="edit-res-end"
-                          type="datetime-local"
-                          value={editResForm.ends_at}
-                          onChange={(e) => setEditResForm((p) => ({ ...p, ends_at: e.target.value }))}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  {ef.address && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label htmlFor="edit-res-addr">{ef.address}</Label>
-                        <Input
-                          id="edit-res-addr"
-                          value={editResForm.address}
-                          onChange={(e) => setEditResForm((p) => ({ ...p, address: e.target.value }))}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor="edit-res-maps">Link Maps</Label>
-                        <Input
-                          id="edit-res-maps"
-                          value={editResForm.maps_url}
-                          onChange={(e) => setEditResForm((p) => ({ ...p, maps_url: e.target.value }))}
-                        />
-                      </div>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                    <div className="space-y-1">
-                      <Label htmlFor="edit-res-cost">Valor (R$)</Label>
-                      <Input
-                        id="edit-res-cost"
-                        type="number"
-                        step="0.01"
-                        value={editResForm.cost}
-                        onChange={(e) => setEditResForm((p) => ({ ...p, cost: e.target.value }))}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between rounded-xl border p-3 sm:mt-5">
-                      <Label htmlFor="edit-res-paid" className="cursor-pointer">Pago</Label>
-                      <Switch
-                        id="edit-res-paid"
-                        checked={editResForm.paid}
-                        onCheckedChange={(v) => setEditResForm((p) => ({ ...p, paid: v }))}
-                      />
-                    </div>
-                  </div>
-                  {attachedDocs.length > 0 && (
-                    <div className="space-y-1.5 pt-1">
-                      <Label className="text-xs text-muted-foreground">Anexos</Label>
-                      <div className="flex flex-wrap gap-2">
-                        {attachedDocs.map((d) => (
-                          <button
-                            key={d.id}
-                            type="button"
-                            onClick={() => openDoc(d)}
-                            className="flex items-center gap-1 rounded-full bg-secondary px-2.5 py-1 text-xs hover:bg-muted"
-                          >
-                            <Paperclip className="size-3" />
-                            {d.file_name}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  <DialogFooter className="gap-2 pt-2">
-                    <Button type="button" variant="ghost" onClick={() => setEditingRes(null)} disabled={editSaving}>
-                      Cancelar
-                    </Button>
-                    <Button type="submit" className="rounded-full" disabled={editSaving}>
-                      {editSaving ? "Salvando…" : "Salvar alterações"}
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </>
-            );
-          })()}
-        </DialogContent>
-      </Dialog>
+      <ReservationDetailDialog
+        reservation={editingRes}
+        onClose={() => setEditingRes(null)}
+        tripId={tripId}
+        familyId={familyId}
+      />
       <DocumentPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
   );

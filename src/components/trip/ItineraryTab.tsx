@@ -57,6 +57,7 @@ import { cn } from "@/lib/utils";
 import { HIDDEN_FROM_ITINERARY_TAG, itineraryReservations } from "@/lib/reservation-fields";
 import { cleanActivityNotes, getActivityOrder, sortDayActivities, withActivityOrder } from "@/lib/itinerary-order";
 import { SuggestItineraryModal } from "@/components/trip/SuggestItineraryModal";
+import { AddTripItemDialog } from "@/components/trip/AddTripItemDialog";
 import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
 import { createDocumentPreviewUrls } from "@/lib/documents";
@@ -153,6 +154,7 @@ export function ItineraryTab({
   const { data: res = [] } = useTripRows("reservations", tripId);
   const { data: docs = [] } = useTripRows("documents", tripId);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [dayAddTarget, setDayAddTarget] = useState<string | null>(null);
   const [selectedRes, setSelectedRes] = useState<ReservationRow | null>(null);
   const [previewDoc, setPreviewDoc] = useState<PreviewDocument | null>(null);
   const [editingActivity, setEditingActivity] = useState<(typeof data)[0] | null>(null);
@@ -461,7 +463,13 @@ export function ItineraryTab({
                 );
               })}
             </ul>
-            <QuickAdd onAdd={(r) => m.add.mutate({ ...r, date: day })} />
+            <button
+              type="button"
+              onClick={() => setDayAddTarget(day)}
+              className="mt-2 flex items-center gap-1.5 px-2 text-sm font-medium text-primary hover:underline cursor-pointer"
+            >
+              <Plus className="size-4" /> Adicionar atividade
+            </button>
           </section>
         );
       })}
@@ -740,6 +748,17 @@ export function ItineraryTab({
         </DialogContent>
       </Dialog>
 
+      <AddTripItemDialog
+        open={dayAddTarget !== null}
+        onOpenChange={(v) => { if (!v) setDayAddTarget(null); }}
+        tripId={tripId}
+        familyId={familyId}
+        tripStart={start}
+        tripEnd={end}
+        destination={destination}
+        allowedOptions={["atividade", "hospedagem", "voo", "restaurante"]}
+        defaultDate={dayAddTarget ?? undefined}
+      />
       <ReservationDetailDialog
         reservation={selectedRes}
         onClose={() => setSelectedRes(null)}
@@ -748,35 +767,5 @@ export function ItineraryTab({
       />
       <DocumentPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
     </div>
-  );
-}
-
-function QuickAdd({ onAdd }: { onAdd: (r: { title: string; time: string | null; location: string | null; estimated_cost: number }) => void }) {
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ title: "", time: "", location: "", cost: "" });
-  if (!open)
-    return (
-      <button onClick={() => setOpen(true)} className="mt-2 flex items-center gap-1.5 px-2 text-sm font-medium text-primary hover:underline">
-        <Plus className="size-4" /> Adicionar atividade
-      </button>
-    );
-  return (
-    <form
-      className="mt-3 grid gap-2 sm:grid-cols-[1fr_100px_1fr_110px_auto]"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onAdd({ title: f.title, time: f.time || null, location: f.location || null, estimated_cost: Number(f.cost || 0) });
-        setF({ title: "", time: "", location: "", cost: "" });
-      }}
-    >
-      <Input autoFocus required placeholder="O que fazer?" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
-      <Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} />
-      <Input placeholder="Onde?" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} />
-      <Input type="number" min="0" step="0.01" placeholder="R$" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} />
-      <div className="flex gap-1">
-        <Button type="submit" size="sm" className="h-9">Salvar</Button>
-        <Button type="button" variant="ghost" size="sm" className="h-9" onClick={() => setOpen(false)}>Fechar</Button>
-      </div>
-    </form>
   );
 }

@@ -98,9 +98,21 @@ type Props = {
   tripStart: string;
   tripEnd: string;
   destination?: string | null | undefined;
+  allowedOptions?: readonly AddItemOptionId[] | undefined;
+  defaultDate?: string | undefined;
 };
 
-export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripStart, tripEnd, destination }: Props) {
+export function AddTripItemDialog({
+  open,
+  onOpenChange,
+  tripId,
+  familyId,
+  tripStart,
+  tripEnd,
+  destination,
+  allowedOptions,
+  defaultDate,
+}: Props) {
   const qc = useQueryClient();
   const extractReservationFn = useServerFn(extractReservationFromDocument);
   const days = tripDays(tripStart, tripEnd);
@@ -136,23 +148,36 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
   // Emergência
   const [emgForm, setEmgForm] = useState({ name: "", phone: "", notes: "" });
 
+  const visibleOptions = allowedOptions?.length
+    ? ADD_ITEM_OPTIONS.filter((o) => allowedOptions.includes(o.id))
+    : ADD_ITEM_OPTIONS;
   const currentOption = ADD_ITEM_OPTIONS.find((o) => o.id === selectedId) ?? ADD_ITEM_OPTIONS[0]!;
   const CurrentIcon = currentOption.icon;
   const resFields = currentOption.reservationKind ? reservationFields(currentOption.reservationKind) : null;
 
   function resetFormState(nextId: AddItemOptionId = "atividade") {
     const opt = ADD_ITEM_OPTIONS.find((o) => o.id === nextId) ?? ADD_ITEM_OPTIONS[0]!;
+    const targetDay = defaultDate && days.includes(defaultDate) ? defaultDate : (days[0] ?? "__undated__");
     setSelectedId(nextId);
     setShowMoreDetails(false);
     setOcrLoading(false);
     setOcrFilledFile(null);
-    setAddToTimeline(opt.defaultTimeline);
-    setTimelineDay(days[0] ?? "__undated__");
+    setAddToTimeline(defaultDate ? true : opt.defaultTimeline);
+    setTimelineDay(targetDay);
     setActivityMode("normal");
-    setActForm({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
-    setResForm({ title: "", provider: "", confirmation_code: "", starts_at: "", ends_at: "", cost: "", address: "", maps_url: "" });
+    setActForm({ title: "", origin: "", destination: "", date: targetDay, time: "", location: "", cost: "", notes: "" });
+    setResForm({
+      title: "",
+      provider: "",
+      confirmation_code: "",
+      starts_at: defaultDate ? `${defaultDate}T09:00` : "",
+      ends_at: "",
+      cost: "",
+      address: "",
+      maps_url: "",
+    });
     setResFiles([]);
-    setResTimelineDay("__from_start__");
+    setResTimelineDay(defaultDate ?? "__from_start__");
     setExpForm({ description: "", category: "alimentacao", amount: "", paid_by: "" });
     setChkForm({ kind: CHECKLIST_CATEGORIES[0]?.id ?? "antes_viagem", title: "", owner_name: "" });
     setDocForm({ kind: "voucher", file: null });
@@ -530,8 +555,8 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
             <DialogHeader>
               <DialogTitle className="font-display text-xl">O que deseja adicionar?</DialogTitle>
             </DialogHeader>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-              {ADD_ITEM_OPTIONS.map((opt) => {
+            <div className={`grid gap-2.5 pt-1 ${visibleOptions.length <= 4 ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3"}`}>
+              {visibleOptions.map((opt) => {
                 const Icon = opt.icon;
                 return (
                   <button

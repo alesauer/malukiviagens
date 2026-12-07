@@ -1,16 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { ArrowUp, Sparkles } from "lucide-react";
+import { ArrowUp, Plane, Sparkles, Wand2 } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useFamily } from "@/lib/family";
 import { askAssistant } from "@/lib/ai.functions";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { AssistantMessageCard } from "@/components/chat/MarkdownContent";
+import { GuidedTripBuilder } from "@/components/chat/GuidedTripBuilder";
 
 export const Route = createFileRoute("/_authenticated/assistente")({
   validateSearch: z.object({ trip: z.string().optional() }),
@@ -33,7 +39,18 @@ const PROMPTS = ["Monte um roteiro de 3 dias com crianças", "Onde comer bem e b
 function Assistant() {
   const search = Route.useSearch();
   const ask = useServerFn(askAssistant);
+  const { data: family } = useFamily();
+  const qc = useQueryClient();
   const [tripId, setTripId] = useState<string | undefined>(search.trip);
+  const [guidedOpen, setGuidedOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creatingTrip, setCreatingTrip] = useState(false);
+  const [newTripForm, setNewTripForm] = useState({
+    destination: "",
+    title: "",
+    start_date: "",
+    end_date: "",
+  });
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,6 +59,61 @@ function Assistant() {
     queryKey: ["trips"],
     queryFn: async () => (await supabase.from("trips").select("*").order("start_date")).data ?? [],
   });
+
+  const selectedTrip = trips.find((t) => t.id === tripId);
+
+  function handleStartGuided() {
+    if (selectedTrip) {
+      setGuidedOpen(true);
+    } else {
+      setNewTripForm({ destination: "", title: "", start_date: "", end_date: "" });
+      setCreateOpen(true);
+    }
+  }
+
+  async function handleCreateAndStartGuided(e: React.FormEvent) {
+    e.preventDefault();
+    if (!family?.id) {
+      toast.error("Família não carregada.");
+      return;
+    }
+    const dest = newTripForm.destination.trim();
+    const title = newTripForm.title.trim() || (dest ? `Viagem para ${dest}` : "");
+    if (!title || !newTripForm.start_date || !newTripForm.end_date) {
+      toast.error("Preencha cidade, ida e volta.");
+      return;
+    }
+    if (newTripForm.end_date < newTripForm.start_date) {
+      toast.error("A data de volta precisa ser depois da ida.");
+      return;
+    }
+    setCreatingTrip(true);
+    try {
+      const { data: created, error } = await supabase
+        .from("trips")
+        .insert({
+          family_id: family.id,
+          title,
+          main_destination: dest || null,
+          start_date: newTripForm.start_date,
+          end_date: newTripForm.end_date,
+          category: "ferias",
+          budget: 0,
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      await qc.invalidateQueries({ queryKey: ["trips"] });
+      setTripId(created.id);
+      setCreateOpen(false);
+      setGuidedOpen(true);
+      toast.success(`Viagem "${created.title}" criada!`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Não foi possível criar a viagem.");
+    } finally {
+      setCreatingTrip(false);
+    }
+  }
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -83,17 +155,39 @@ function Assistant() {
     <div className="mx-auto flex max-w-3xl flex-col" style={{ minHeight: "calc(100vh - 12rem)" }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-2xl sm:text-3xl font-semibold"><Sparkles className="size-6 text-accent" /> Assistente</h1>
-        <Select value={tripId ?? "none"} onValueChange={(v) => setTripId(v === "none" ? undefined : v)}>
-          <SelectTrigger className="w-full sm:w-60"><SelectValue placeholder="Sobre qual viagem?" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">Sem viagem específica</SelectItem>
-            {trips.map((t) => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <Select value={tripId ?? "none"} onValueChange={(v) => setTripId(v === "none" ? undefined : v)}>
+            <SelectTrigger className="w-full sm:w-56"><SelectValue placeholder="Sobre qual viagem?" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sem viagem específica</SelectItem>
+              {trips.map((t) => <SelectItem key={t.id} value={t.id}>{t.title}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            onClick={handleStartGuided}
+            className="rounded-full gap-1.5 w-full sm:w-auto shadow-soft"
+          >
+            <Wand2 className="size-4" />
+            {selectedTrip
+              ? `Montar viagem · ${selectedTrip.main_destination || selectedTrip.title}`
+              : "Criar viagem com IA"}
+          </Button>
+        </div>
       </div>
 
+      {guidedOpen && selectedTrip && (
+        <div className="mt-4">
+          <GuidedTripBuilder
+            trip={selectedTrip}
+            familyId={family?.id}
+            onClose={() => setGuidedOpen(false)}
+          />
+        </div>
+      )}
+
       <div className="mt-6 flex-1 space-y-4">
-        {msgs.length === 0 && (
+        {msgs.length === 0 && !guidedOpen && (
           <div className="rounded-3xl border bg-card p-5 sm:p-8 text-center shadow-soft">
             <p className="font-display text-xl sm:text-2xl">Como posso ajudar na viagem?</p>
             <div className="mt-4 sm:mt-6 flex flex-wrap justify-center gap-2">
@@ -135,6 +229,68 @@ function Assistant() {
         />
         <Button type="submit" size="icon" className="shrink-0 rounded-full" disabled={busy || !input.trim()} aria-label="Enviar"><ArrowUp /></Button>
       </form>
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[88dvh] overflow-y-auto p-5 sm:p-6">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 font-display text-xl">
+              <Plane className="size-5 text-primary" />
+              Criar viagem guiada
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreateAndStartGuided} className="space-y-3 pt-1">
+            <div className="space-y-1.5">
+              <Label htmlFor="guided-new-dest">Cidade / Destino *</Label>
+              <Input
+                id="guided-new-dest"
+                autoFocus
+                required
+                placeholder="Ex.: Gramado, RS"
+                value={newTripForm.destination}
+                onChange={(e) => setNewTripForm((p) => ({ ...p, destination: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="guided-new-title">Nome da viagem (opcional)</Label>
+              <Input
+                id="guided-new-title"
+                placeholder="Ex.: Férias em Gramado"
+                value={newTripForm.title}
+                onChange={(e) => setNewTripForm((p) => ({ ...p, title: e.target.value }))}
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="guided-new-start">Ida *</Label>
+                <Input
+                  id="guided-new-start"
+                  required
+                  type="date"
+                  value={newTripForm.start_date}
+                  onChange={(e) => setNewTripForm((p) => ({ ...p, start_date: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="guided-new-end">Volta *</Label>
+                <Input
+                  id="guided-new-end"
+                  required
+                  type="date"
+                  value={newTripForm.end_date}
+                  onChange={(e) => setNewTripForm((p) => ({ ...p, end_date: e.target.value }))}
+                />
+              </div>
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)} disabled={creatingTrip}>
+                Cancelar
+              </Button>
+              <Button type="submit" className="rounded-full" disabled={creatingTrip}>
+                {creatingTrip ? "Criando…" : "Criar e começar"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

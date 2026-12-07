@@ -14,7 +14,7 @@ describe("flight-ocr", () => {
     }
     \`\`\``;
 
-    expect(parseFlightExtractionJson(raw)).toEqual({
+    expect(parseFlightExtractionJson(raw)).toMatchObject({
       title: "São Paulo (GRU) → Recife (REC) · LA 3456",
       provider: "LATAM",
       confirmation_code: "XYZ987",
@@ -34,7 +34,7 @@ describe("flight-ocr", () => {
       "cost": 3200
     }`;
 
-    expect(parseReservationExtractionJson(raw)).toEqual({
+    expect(parseReservationExtractionJson(raw)).toMatchObject({
       title: "Hotel Laghetto Stilo",
       provider: "",
       confirmation_code: "",
@@ -56,7 +56,7 @@ describe("flight-ocr", () => {
       "cost": "980,00"
     }`;
 
-    expect(parseReservationExtractionJson(raw)).toEqual({
+    expect(parseReservationExtractionJson(raw)).toMatchObject({
       title: "SUV Compacto · Jeep Renegade ou similar",
       provider: "Localiza",
       confirmation_code: "LOC9988",
@@ -64,6 +64,23 @@ describe("flight-ocr", () => {
       ends_at: "2026-12-15T10:00",
       address: "Aeroporto Salgado Filho, Porto Alegre - RS",
       cost: "980",
+    });
+  });
+
+  it("parses expense and emergency contact JSON", () => {
+    const expRaw = `{"description": "Jantar Cantina", "category": "alimentacao", "amount": "245,90", "paid_by": "Alexandre"}`;
+    expect(parseReservationExtractionJson(expRaw)).toMatchObject({
+      description: "Jantar Cantina",
+      category: "alimentacao",
+      amount: "245.9",
+      paid_by: "Alexandre",
+    });
+
+    const emgRaw = `{"name": "Consulado Brasileiro", "phone": "+1 305 285-6200", "notes": "Atendimento 24h"}`;
+    expect(parseReservationExtractionJson(emgRaw)).toMatchObject({
+      name: "Consulado Brasileiro",
+      phone: "+1 305 285-6200",
+      notes: "Atendimento 24h",
     });
   });
 

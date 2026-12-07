@@ -172,7 +172,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     onOpenChange(next);
   }
 
-  async function handleReservationOcrUpload(file: File | null, kind: "voo" | "hospedagem" | "carro") {
+  async function handleDocumentOcrUpload(file: File | null, kind: AddItemOptionId) {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) {
       toast.error("Arquivo maior que 25 MB.");
@@ -203,35 +203,81 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         return;
       }
 
-      const f = res.data;
-      let autoMapsUrl = "";
-      if (f.address) {
-        const geo = await geocodeToGoogleMapsUrl(f.address, destination);
-        autoMapsUrl = geo.url;
+      const d = res.data;
+
+      if (kind === "atividade") {
+        const isRoute = Boolean(d.origin && d.destination);
+        if (isRoute) setActivityMode("rota");
+        setActForm((prev) => ({
+          ...prev,
+          title: d.title || prev.title,
+          origin: d.origin || prev.origin,
+          destination: d.destination || prev.destination,
+          date: d.date && days.includes(d.date) ? d.date : prev.date,
+          time: d.time || prev.time,
+          location: d.location || prev.location,
+          cost: d.cost || prev.cost,
+          notes: d.notes || prev.notes,
+        }));
+        if (d.location || d.cost || d.notes) setShowMoreDetails(true);
+      } else if (currentOption.reservationKind) {
+        let autoMapsUrl = "";
+        if (d.address) {
+          const geo = await geocodeToGoogleMapsUrl(d.address, destination);
+          autoMapsUrl = geo.url;
+        }
+        setResForm((prev) => ({
+          ...prev,
+          title: d.title || prev.title,
+          provider: d.provider || prev.provider,
+          confirmation_code: d.confirmation_code || prev.confirmation_code,
+          starts_at: d.starts_at || prev.starts_at,
+          ends_at: d.ends_at || prev.ends_at,
+          address: d.address || prev.address,
+          maps_url: autoMapsUrl || prev.maps_url,
+          cost: d.cost || prev.cost,
+        }));
+        setResFiles((prev) => (prev.some((p) => p.name === file.name && p.size === file.size) ? prev : [...prev, file]));
+        if (d.provider || d.confirmation_code || d.address || d.cost) {
+          setShowMoreDetails(true);
+        }
+      } else if (kind === "gasto") {
+        const validCat = d.category && d.category in EXPENSE_CATEGORIES ? d.category : "";
+        setExpForm((prev) => ({
+          ...prev,
+          description: d.description || d.title || prev.description,
+          category: validCat || prev.category,
+          amount: d.amount || d.cost || prev.amount,
+          paid_by: d.paid_by || prev.paid_by,
+        }));
+        if (d.paid_by) setShowMoreDetails(true);
+      } else if (kind === "checklist") {
+        const validCat = CHECKLIST_CATEGORIES.some((c) => c.id === d.category) ? d.category : "";
+        setChkForm((prev) => ({
+          ...prev,
+          title: d.title || prev.title,
+          kind: validCat || prev.kind,
+          owner_name: d.owner_name || prev.owner_name,
+        }));
+        if (d.owner_name) setShowMoreDetails(true);
+      } else if (kind === "documento") {
+        const validDocKind = d.doc_kind && d.doc_kind in DOC_KINDS ? d.doc_kind : "";
+        setDocForm((prev) => ({
+          kind: validDocKind || prev.kind,
+          file,
+        }));
+      } else if (kind === "emergencia") {
+        setEmgForm((prev) => ({
+          ...prev,
+          name: d.name || d.title || prev.name,
+          phone: d.phone || prev.phone,
+          notes: d.notes || prev.notes,
+        }));
+        if (d.notes) setShowMoreDetails(true);
       }
-      setResForm((prev) => ({
-        ...prev,
-        title: f.title || prev.title,
-        provider: f.provider || prev.provider,
-        confirmation_code: f.confirmation_code || prev.confirmation_code,
-        starts_at: f.starts_at || prev.starts_at,
-        ends_at: f.ends_at || prev.ends_at,
-        address: f.address || prev.address,
-        maps_url: autoMapsUrl || prev.maps_url,
-        cost: f.cost || prev.cost,
-      }));
-      setResFiles((prev) => (prev.some((p) => p.name === file.name && p.size === file.size) ? prev : [...prev, file]));
-      if (f.provider || f.confirmation_code || f.address || f.cost) {
-        setShowMoreDetails(true);
-      }
+
       setOcrFilledFile(file.name);
-      toast.success(
-        kind === "voo"
-          ? "Dados do voo extraídos! Confira os campos antes de salvar."
-          : kind === "hospedagem"
-            ? "Dados da hospedagem extraídos! Confira os campos antes de salvar."
-            : "Dados do aluguel de carro extraídos! Confira os campos antes de salvar.",
-      );
+      toast.success("Dados extraídos! Confira os campos antes de salvar.");
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Falha ao ler documento.");
     } finally {
@@ -528,6 +574,47 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
             </DialogHeader>
 
             <form onSubmit={handleSubmit} className="space-y-4 pt-1">
+              {/* Importação com IA disponível para todos os elementos */}
+              <div className="rounded-xl border border-dashed border-primary/40 bg-secondary/40 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Sparkles className="size-4 shrink-0 text-primary" />
+                    <span className="text-xs font-medium text-foreground truncate">
+                      Importar documento com IA (opcional)
+                    </span>
+                  </div>
+                  <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card border px-3 py-1.5 text-xs font-medium hover:border-primary/60 transition-colors">
+                    {ocrLoading ? (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin text-primary" />
+                        {ocrStatus}
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="size-3.5 text-primary" />
+                        PDF ou imagem
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept=".pdf,image/*"
+                      disabled={ocrLoading}
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = "";
+                        void handleDocumentOcrUpload(f, selectedId);
+                      }}
+                    />
+                  </label>
+                </div>
+                {ocrFilledFile && (
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                    Preenchido a partir de <strong>{ocrFilledFile}</strong>. Valide os dados abaixo.
+                  </p>
+                )}
+              </div>
+
               {/* ATIVIDADE */}
               {selectedId === "atividade" && (
                 <div className="space-y-3">
@@ -666,51 +753,6 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
               {/* RESERVAS */}
               {resFields && (
                 <div className="space-y-3">
-                  {(selectedId === "voo" || selectedId === "hospedagem" || selectedId === "carro") && (
-                    <div className="rounded-xl border border-dashed border-primary/40 bg-secondary/40 p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Sparkles className="size-4 shrink-0 text-primary" />
-                          <span className="text-xs font-medium text-foreground truncate">
-                            {selectedId === "voo"
-                              ? "Importar bilhete com IA (opcional)"
-                              : selectedId === "hospedagem"
-                                ? "Importar voucher do hotel com IA (opcional)"
-                                : "Importar reserva do carro com IA (opcional)"}
-                          </span>
-                        </div>
-                        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card border px-3 py-1.5 text-xs font-medium hover:border-primary/60 transition-colors">
-                          {ocrLoading ? (
-                            <>
-                              <Loader2 className="size-3.5 animate-spin text-primary" />
-                              {ocrStatus}
-                            </>
-                          ) : (
-                            <>
-                              <Upload className="size-3.5 text-primary" />
-                              PDF ou imagem
-                            </>
-                          )}
-                          <input
-                            type="file"
-                            accept=".pdf,image/*"
-                            disabled={ocrLoading}
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0] ?? null;
-                              e.target.value = "";
-                              void handleReservationOcrUpload(f, selectedId);
-                            }}
-                          />
-                        </label>
-                      </div>
-                      {ocrFilledFile && (
-                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                          Preenchido a partir de <strong>{ocrFilledFile}</strong> (anexado automaticamente). Valide os dados abaixo.
-                        </p>
-                      )}
-                    </div>
-                  )}
                   <div className="space-y-1.5">
                     <Label htmlFor="add-res-title">{resFields.title} *</Label>
                     <Input
@@ -933,11 +975,14 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
                     <Label htmlFor="add-doc-file">Arquivo (PDF ou imagem) *</Label>
                     <Input
                       id="add-doc-file"
-                      required
+                      required={!docForm.file}
                       type="file"
                       accept=".pdf,image/*"
                       onChange={(e) => setDocForm((p) => ({ ...p, file: e.target.files?.[0] ?? null }))}
                     />
+                    {docForm.file && (
+                      <p className="text-xs text-muted-foreground">Selecionado: {docForm.file.name}</p>
+                    )}
                   </div>
                 </div>
               )}

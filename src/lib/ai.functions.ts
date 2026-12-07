@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { parseReservationExtractionJson } from "@/lib/flight-ocr";
+import { AI_IMPORT_KINDS, parseReservationExtractionJson, type AiImportKind } from "@/lib/flight-ocr";
 
 const Input = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) })).min(1).max(30),
@@ -332,52 +332,61 @@ Categorias permitidas para "category": "imperdivel", "passeio", "gastronomia", "
   });
 
 const ExtractReservationInput = z.object({
-  kind: z.enum(["voo", "hospedagem", "carro"]).default("voo"),
+  kind: z.enum(AI_IMPORT_KINDS).default("voo"),
   fileName: z.string().min(1).max(200),
   text: z.string().max(25000).optional(),
   imageDataUrl: z.string().max(8_000_000).optional(),
   tripYear: z.string().max(10).optional(),
 });
 
-const RESERVATION_EXTRACTION_PROMPTS: Record<"voo" | "hospedagem" | "carro", { docLabel: string; jsonShape: string }> = {
+const RESERVATION_EXTRACTION_PROMPTS: Record<AiImportKind, { docLabel: string; jsonShape: string }> = {
   voo: {
     docLabel: "bilhetes e confirmações de voo",
-    jsonShape:
-      `{\n` +
-      `  "title": "Origem → Destino · Número do voo (ex.: São Paulo (GRU) → Recife (REC) · LA 3456)",\n` +
-      `  "provider": "Companhia aérea (ex.: LATAM, Azul, Gol)",\n` +
-      `  "confirmation_code": "Código localizador da reserva",\n` +
-      `  "starts_at": "YYYY-MM-DDTHH:mm da partida (ou vazio se não encontrar)",\n` +
-      `  "ends_at": "YYYY-MM-DDTHH:mm da chegada ou voo de volta se houver (ou vazio)",\n` +
-      `  "address": "",\n` +
-      `  "cost": "Valor total numérico em reais, ex: 1450.50 (ou vazio)"\n` +
-      `}`,
+    jsonShape: `{"title":"Origem → Destino · Número do voo","provider":"Companhia aérea","confirmation_code":"Localizador","starts_at":"YYYY-MM-DDTHH:mm partida","ends_at":"YYYY-MM-DDTHH:mm chegada/volta","address":"","cost":"Valor numérico"}`,
   },
   hospedagem: {
     docLabel: "reservas e vouchers de hospedagem/hotel",
-    jsonShape:
-      `{\n` +
-      `  "title": "Nome do hotel, pousada ou imóvel (ex.: Pousada Vila do Mar)",\n` +
-      `  "provider": "",\n` +
-      `  "confirmation_code": "",\n` +
-      `  "starts_at": "YYYY-MM-DDTHH:mm do check-in (se só houver data, use 14:00; ou vazio)",\n` +
-      `  "ends_at": "YYYY-MM-DDTHH:mm do check-out (se só houver data, use 12:00; ou vazio)",\n` +
-      `  "address": "Endereço completo da hospedagem (ou vazio)",\n` +
-      `  "cost": "Valor total numérico em reais, ex: 3200.00 (ou vazio)"\n` +
-      `}`,
+    jsonShape: `{"title":"Nome do hotel/pousada","provider":"","confirmation_code":"","starts_at":"YYYY-MM-DDTHH:mm check-in (padrão 14:00)","ends_at":"YYYY-MM-DDTHH:mm check-out (padrão 12:00)","address":"Endereço completo","cost":"Valor numérico"}`,
   },
   carro: {
     docLabel: "reservas e vouchers de aluguel de carro",
-    jsonShape:
-      `{\n` +
-      `  "title": "Modelo ou categoria do veículo (ex.: SUV compacto, Fiat Pulse ou similar)",\n` +
-      `  "provider": "Locadora (ex.: Localiza, Movida, Unidas, Hertz)",\n` +
-      `  "confirmation_code": "Número da reserva / código de confirmação",\n` +
-      `  "starts_at": "YYYY-MM-DDTHH:mm da retirada (ou vazio)",\n` +
-      `  "ends_at": "YYYY-MM-DDTHH:mm da devolução (ou vazio)",\n` +
-      `  "address": "Local ou endereço de retirada (ex.: Aeroporto de Guarulhos - GRU ou endereço da agência)",\n` +
-      `  "cost": "Valor total numérico em reais, ex: 890.00 (ou vazio)"\n` +
-      `}`,
+    jsonShape: `{"title":"Modelo/categoria do veículo","provider":"Locadora","confirmation_code":"Número da reserva","starts_at":"YYYY-MM-DDTHH:mm retirada","ends_at":"YYYY-MM-DDTHH:mm devolução","address":"Local de retirada","cost":"Valor numérico"}`,
+  },
+  onibus: {
+    docLabel: "passagens de ônibus ou trem",
+    jsonShape: `{"title":"Origem → Destino","provider":"Empresa de transporte","confirmation_code":"Código do bilhete","starts_at":"YYYY-MM-DDTHH:mm embarque","ends_at":"YYYY-MM-DDTHH:mm chegada","address":"Local/rodoviária/estação de embarque","cost":"Valor numérico"}`,
+  },
+  restaurante: {
+    docLabel: "reservas ou cardápios/endereços de restaurante",
+    jsonShape: `{"title":"Nome do restaurante","provider":"","confirmation_code":"","starts_at":"YYYY-MM-DDTHH:mm da reserva","ends_at":"","address":"Endereço do restaurante","cost":"Valor estimado ou reserva"}`,
+  },
+  ingresso: {
+    docLabel: "ingressos de passeios, parques, museus ou shows",
+    jsonShape: `{"title":"Nome do evento ou atração","provider":"","confirmation_code":"Código do ingresso","starts_at":"YYYY-MM-DDTHH:mm","ends_at":"","address":"Local/endereço do evento","cost":"Valor numérico"}`,
+  },
+  seguro: {
+    docLabel: "apólices de seguro-viagem",
+    jsonShape: `{"title":"Nome do plano/seguro","provider":"Seguradora","confirmation_code":"Número da apólice","starts_at":"YYYY-MM-DDTHH:mm início cobertura","ends_at":"YYYY-MM-DDTHH:mm fim cobertura","address":"","cost":"Valor numérico"}`,
+  },
+  atividade: {
+    docLabel: "roteiros, passeios ou trajetos de viagem",
+    jsonShape: `{"title":"Título do passeio ou rota","date":"YYYY-MM-DD (se houver)","time":"HH:mm (se houver)","location":"Local/endereço","origin":"Origem (se for um trajeto/rota)","destination":"Destino (se for um trajeto/rota)","cost":"Custo numérico","notes":"Resumo ou dicas úteis"}`,
+  },
+  gasto: {
+    docLabel: "recibos, notas fiscais ou comprovantes de pagamento",
+    jsonShape: `{"description":"Descrição curta do gasto","category":"Uma entre: hospedagem, transporte, alimentacao, passeios, compras, seguro, outros","amount":"Valor total numérico","paid_by":"Nome do pagador (se constar)"}`,
+  },
+  checklist: {
+    docLabel: "listas de viagem ou recomendações do que levar",
+    jsonShape: `{"title":"Item principal para o checklist","category":"Uma entre: antes_viagem, documentos_dinheiro, eletronicos, mala_roupas, higiene, saude, casa, dia_viagem","owner_name":"Responsável (se constar)"}`,
+  },
+  documento: {
+    docLabel: "documentos pessoais, passaportes, vistos, vacinas ou vouchers",
+    jsonShape: `{"doc_kind":"Um entre: passaporte, rg_cnh, visto, vacina, seguro, voucher, outros"}`,
+  },
+  emergencia: {
+    docLabel: "cartões de contato, apólices ou informações de emergência",
+    jsonShape: `{"name":"Nome do contato/instituição","phone":"Telefone com DDI/DDD","notes":"Observação (ex: 24h, endereço)"}`,
   },
 };
 

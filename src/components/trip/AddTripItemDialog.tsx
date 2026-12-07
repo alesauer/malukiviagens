@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { extractReservationFromDocument } from "@/lib/ai.functions";
 import { prepareDocumentForOcr } from "@/lib/document-ocr";
+import { withActivityMapsUrl } from "@/lib/itinerary-order";
 import { geocodeToGoogleMapsUrl } from "@/lib/maps-geocode";
 import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { CHECKLIST_CATEGORIES } from "@/lib/checklist-template";
@@ -129,7 +130,7 @@ export function AddTripItemDialog({
 
   // Atividade
   const [activityMode, setActivityMode] = useState<"normal" | "rota">("normal");
-  const [actForm, setActForm] = useState({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
+  const [actForm, setActForm] = useState({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", maps_url: "", cost: "", notes: "" });
 
   // Reserva
   const [resForm, setResForm] = useState({ title: "", provider: "", confirmation_code: "", starts_at: "", ends_at: "", cost: "", address: "", maps_url: "" });
@@ -170,7 +171,7 @@ export function AddTripItemDialog({
     setAddToTimeline(defaultDate ? true : opt.defaultTimeline);
     setTimelineDay(targetDay);
     setActivityMode("normal");
-    setActForm({ title: "", origin: "", destination: "", date: targetDay, time: "", location: "", cost: "", notes: "" });
+    setActForm({ title: "", origin: "", destination: "", date: targetDay, time: "", location: "", maps_url: "", cost: "", notes: "" });
     setResForm({
       title: "",
       provider: "",
@@ -238,6 +239,11 @@ export function AddTripItemDialog({
       if (kind === "atividade") {
         const isRoute = Boolean(d.origin && d.destination);
         if (isRoute) setActivityMode("rota");
+        let autoMapsUrl = "";
+        if (!isRoute && d.location) {
+          const geo = await geocodeToGoogleMapsUrl(d.location, destination);
+          autoMapsUrl = geo.url;
+        }
         setActForm((prev) => ({
           ...prev,
           title: d.title || prev.title,
@@ -246,6 +252,7 @@ export function AddTripItemDialog({
           date: d.date && days.includes(d.date) ? d.date : prev.date,
           time: d.time || prev.time,
           location: d.location || prev.location,
+          maps_url: autoMapsUrl || prev.maps_url,
           cost: d.cost || prev.cost,
           notes: d.notes || prev.notes,
         }));
@@ -356,9 +363,13 @@ export function AddTripItemDialog({
         }
         const targetDate = addToTimeline && actForm.date !== "__undated__" ? actForm.date : null;
         const rawNotes = actForm.notes.trim();
-        const notes = addToTimeline
+        const baseNotes = addToTimeline
           ? rawNotes || null
           : [rawNotes, HIDDEN_FROM_ITINERARY_TAG].filter(Boolean).join(" ");
+        const notes =
+          !isRoute && actForm.maps_url.trim()
+            ? withActivityMapsUrl(baseNotes, actForm.maps_url)
+            : baseNotes;
         const finalLocation = isRoute ? `${origin} → ${dest}` : actForm.location.trim() || null;
 
         const { error } = await supabase.from("activities").insert({
@@ -741,20 +752,20 @@ export function AddTripItemDialog({
                   )}
                   {showMoreDetails && (
                     <div className="space-y-3 pt-1">
-                      <div className={activityMode === "normal" ? "grid grid-cols-1 sm:grid-cols-2 gap-3" : "space-y-1.5"}>
-                        {activityMode === "normal" && (
-                          <div className="space-y-1.5">
-                            <Label htmlFor="add-act-loc">Local</Label>
-                            <Input
-                              id="add-act-loc"
-                              placeholder="Ex.: Centro"
-                              value={actForm.location}
-                              onChange={(e) => setActForm((p) => ({ ...p, location: e.target.value }))}
-                            />
-                          </div>
-                        )}
-                        <div className="space-y-1.5">
-                          <Label htmlFor="add-act-cost">Custo estimado (R$)</Label>
+                      {activityMode === "normal" && (
+                        <AddressWithMapsFields
+                          addressLabel="Local"
+                          address={actForm.location}
+                          mapsUrl={actForm.maps_url}
+                          onAddressChange={(v) => setActForm((p) => ({ ...p, location: v }))}
+                          onMapsUrlChange={(v) => setActForm((p) => ({ ...p, maps_url: v }))}
+                          destinationHint={destination}
+                          addressId="add-act-loc"
+                          mapsId="add-act-maps"
+                        />
+                      )}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-act-cost">Custo estimado (R$)</Label>
                           <Input
                             id="add-act-cost"
                             type="number"
@@ -763,7 +774,6 @@ export function AddTripItemDialog({
                             value={actForm.cost}
                             onChange={(e) => setActForm((p) => ({ ...p, cost: e.target.value }))}
                           />
-                        </div>
                       </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="add-act-notes">Observações</Label>

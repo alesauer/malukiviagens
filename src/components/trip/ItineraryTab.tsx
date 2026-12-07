@@ -55,9 +55,10 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { HIDDEN_FROM_ITINERARY_TAG, itineraryReservations } from "@/lib/reservation-fields";
-import { cleanActivityNotes, getActivityOrder, sortDayActivities, withActivityOrder } from "@/lib/itinerary-order";
+import { cleanActivityNotes, getActivityMapsUrl, getActivityOrder, sortDayActivities, withActivityMapsUrl, withActivityOrder } from "@/lib/itinerary-order";
 import { SuggestItineraryModal } from "@/components/trip/SuggestItineraryModal";
 import { AddTripItemDialog } from "@/components/trip/AddTripItemDialog";
+import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
 import { createDocumentPreviewUrls } from "@/lib/documents";
@@ -129,7 +130,9 @@ function getActivityTypeIcon(
   return Compass;
 }
 
-function activityLocationHref(location: string): string {
+function activityLocationHref(location: string, notes?: string | null): string {
+  const savedMapsUrl = getActivityMapsUrl(notes);
+  if (savedMapsUrl) return savedMapsUrl;
   if (location.includes(" → ")) {
     const [origin, dest] = location.split(" → ");
     if (origin && dest) {
@@ -163,6 +166,7 @@ export function ItineraryTab({
     date: "",
     time: "",
     location: "",
+    maps_url: "",
     cost: "",
     notes: "",
   });
@@ -195,6 +199,7 @@ export function ItineraryTab({
       date: activity.date || defaultDay || "__undated__",
       time: activity.time ? activity.time.slice(0, 5) : "",
       location: activity.location || "",
+      maps_url: getActivityMapsUrl(activity.notes),
       cost: activity.estimated_cost && Number(activity.estimated_cost) > 0 ? String(activity.estimated_cost) : "",
       notes: cleanActivityNotes(activity.notes),
     });
@@ -246,10 +251,11 @@ export function ItineraryTab({
     const targetDate = editForm.date === "__undated__" || !editForm.date ? null : editForm.date;
     const existingOrder = getActivityOrder(editingActivity.notes);
     const cleanedNotes = editForm.notes.trim();
-    const finalNotes =
+    const withOrder =
       existingOrder !== null
         ? withActivityOrder(cleanedNotes, existingOrder)
         : cleanedNotes || null;
+    const finalNotes = withActivityMapsUrl(withOrder, editForm.maps_url);
 
     await m.update.mutateAsync({
       id: editingActivity.id,
@@ -395,7 +401,7 @@ export function ItineraryTab({
                     <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground mt-0.5">
                       {a.time && <span className="flex items-center gap-1"><Clock className="size-3" />{a.time.slice(0, 5)}</span>}
                       {a.location && (
-                        <a className="flex items-center gap-1 hover:text-primary" target="_blank" rel="noreferrer" href={activityLocationHref(a.location)}>
+                        <a className="flex items-center gap-1 hover:text-primary" target="_blank" rel="noreferrer" href={activityLocationHref(a.location, a.notes)}>
                           <MapPin className="size-3" />{a.location}
                         </a>
                       )}
@@ -700,29 +706,28 @@ export function ItineraryTab({
                 ))}
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-location">Localização / Onde?</Label>
-                  <Input
-                    id="edit-location"
-                    placeholder="Ex.: Av. das Hortênsias, 5507"
-                    value={editForm.location}
-                    onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
-                  />
-                </div>
+              <AddressWithMapsFields
+                addressLabel="Localização / Onde?"
+                address={editForm.location}
+                mapsUrl={editForm.maps_url}
+                onAddressChange={(v) => setEditForm({ ...editForm, location: v })}
+                onMapsUrlChange={(v) => setEditForm({ ...editForm, maps_url: v })}
+                destinationHint={destination}
+                addressId="edit-location"
+                mapsId="edit-maps-url"
+              />
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-cost">Custo Estimado (R$)</Label>
-                  <Input
-                    id="edit-cost"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="0,00"
-                    value={editForm.cost}
-                    onChange={(e) => setEditForm({ ...editForm, cost: e.target.value })}
-                  />
-                </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-cost">Custo Estimado (R$)</Label>
+                <Input
+                  id="edit-cost"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0,00"
+                  value={editForm.cost}
+                  onChange={(e) => setEditForm({ ...editForm, cost: e.target.value })}
+                />
               </div>
 
               <div className="space-y-1.5">

@@ -1,19 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
   cleanActivityNotes,
+  getActivityMapsUrl,
   getActivityOrder,
   sortDayActivities,
+  withActivityMapsUrl,
   withActivityOrder,
 } from "./itinerary-order";
 
 describe("itinerary-order", () => {
-  it("extracts and cleans [ord:N] tags from notes", () => {
+  it("extracts and cleans [ord:N] and [maps:...] tags from notes", () => {
     expect(getActivityOrder("Chegar cedo [ord:2]")).toBe(2);
     expect(getActivityOrder("Sem ordem")).toBeNull();
     expect(cleanActivityNotes("Chegar cedo [ord:2]")).toBe("Chegar cedo");
     expect(cleanActivityNotes("[ord:0]")).toBe("");
     expect(withActivityOrder("Chegar cedo [ord:2]", 0)).toBe("Chegar cedo [ord:0]");
     expect(withActivityOrder(null, 3)).toBe("[ord:3]");
+
+    const withMap = withActivityMapsUrl("Chegar cedo [ord:1]", "https://www.google.com/maps/search/?api=1&query=-29.3,-50.8");
+    expect(withMap).toBe("Chegar cedo [maps:https://www.google.com/maps/search/?api=1&query=-29.3,-50.8] [ord:1]");
+    expect(getActivityMapsUrl(withMap)).toBe("https://www.google.com/maps/search/?api=1&query=-29.3,-50.8");
+    expect(cleanActivityNotes(withMap)).toBe("Chegar cedo");
   });
 
   it("sorts by explicit [ord:N] first and falls back to time", () => {

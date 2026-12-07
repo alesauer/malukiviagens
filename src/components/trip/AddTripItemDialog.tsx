@@ -27,7 +27,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { extractReservationFromDocument } from "@/lib/ai.functions";
 import { prepareDocumentForOcr } from "@/lib/document-ocr";
-import { withActivityMapsUrl } from "@/lib/itinerary-order";
+import { withActivityDocIds, withActivityMapsUrl } from "@/lib/itinerary-order";
 import { geocodeToGoogleMapsUrl } from "@/lib/maps-geocode";
 import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { CHECKLIST_CATEGORIES } from "@/lib/checklist-template";
@@ -131,6 +131,7 @@ export function AddTripItemDialog({
   // Atividade
   const [activityMode, setActivityMode] = useState<"normal" | "rota">("normal");
   const [actForm, setActForm] = useState({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", maps_url: "", cost: "", notes: "" });
+  const [actFiles, setActFiles] = useState<File[]>([]);
 
   // Reserva
   const [resForm, setResForm] = useState({ title: "", provider: "", confirmation_code: "", starts_at: "", ends_at: "", cost: "", address: "", maps_url: "" });
@@ -172,6 +173,7 @@ export function AddTripItemDialog({
     setTimelineDay(targetDay);
     setActivityMode("normal");
     setActForm({ title: "", origin: "", destination: "", date: targetDay, time: "", location: "", maps_url: "", cost: "", notes: "" });
+    setActFiles([]);
     setResForm({
       title: "",
       provider: "",
@@ -256,6 +258,7 @@ export function AddTripItemDialog({
           cost: d.cost || prev.cost,
           notes: d.notes || prev.notes,
         }));
+        setActFiles((prev) => (prev.some((p) => p.name === file.name && p.size === file.size) ? prev : [...prev, file]));
         if (d.location || d.cost || d.notes) setShowMoreDetails(true);
       } else if (currentOption.reservationKind) {
         let autoMapsUrl = "";
@@ -366,11 +369,27 @@ export function AddTripItemDialog({
         const baseNotes = addToTimeline
           ? rawNotes || null
           : [rawNotes, HIDDEN_FROM_ITINERARY_TAG].filter(Boolean).join(" ");
-        const notes =
+        let notes =
           !isRoute && actForm.maps_url.trim()
             ? withActivityMapsUrl(baseNotes, actForm.maps_url)
             : baseNotes;
         const finalLocation = isRoute ? `${origin} → ${dest}` : actForm.location.trim() || null;
+
+        if (actFiles.length > 0) {
+          const uploadedIds: string[] = [];
+          for (const file of actFiles) {
+            if (file.size > 25 * 1024 * 1024) {
+              toast.error(`${file.name}: maior que 25 MB`);
+              continue;
+            }
+            const docId = await uploadTripDocument({ familyId, tripId, file, kind: "voucher" });
+            uploadedIds.push(docId);
+          }
+          if (uploadedIds.length > 0) {
+            notes = withActivityDocIds(notes, uploadedIds);
+            qc.invalidateQueries({ queryKey: ["documents", tripId] });
+          }
+        }
 
         const { error } = await supabase.from("activities").insert({
           trip_id: tripId,
@@ -784,6 +803,19 @@ export function AddTripItemDialog({
                           value={actForm.notes}
                           onChange={(e) => setActForm((p) => ({ ...p, notes: e.target.value }))}
                         />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-act-files">Anexo (ingresso / comprovante)</Label>
+                        <Input
+                          id="add-act-files"
+                          type="file"
+                          multiple
+                          accept=".pdf,image/*"
+                          onChange={(e) => setActFiles(Array.from(e.target.files ?? []))}
+                        />
+                        {actFiles.length > 0 && (
+                          <p className="text-xs text-muted-foreground">{actFiles.length} arquivo(s) selecionado(s)</p>
+                        )}
                       </div>
                     </div>
                   )}

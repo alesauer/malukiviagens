@@ -78,7 +78,7 @@ export async function uploadTripDocument({
   file,
   kind,
   reservationId = null,
-}: UploadTripDocumentParams): Promise<void> {
+}: UploadTripDocumentParams): Promise<string> {
   const ext = getFileExtension(file.name) || "bin";
   const path = `${familyId}/${crypto.randomUUID()}.${ext}`;
   const contentType = inferDocumentMimeType(file.name, file.type);
@@ -93,17 +93,22 @@ export async function uploadTripDocument({
   const { data: u } = await supabase.auth.getUser();
   const title = file.name.replace(/\.[^.]+$/, "") || file.name;
 
-  const { error } = await supabase.from("documents").insert({
-    family_id: familyId,
-    trip_id: tripId,
-    reservation_id: reservationId,
-    title,
-    kind,
-    file_path: path,
-    file_name: file.name,
-    uploaded_by: u.user?.id ?? null,
-  });
+  const { data: row, error } = await supabase
+    .from("documents")
+    .insert({
+      family_id: familyId,
+      trip_id: tripId,
+      reservation_id: reservationId,
+      title,
+      kind,
+      file_path: path,
+      file_name: file.name,
+      uploaded_by: u.user?.id ?? null,
+    })
+    .select("id")
+    .single();
   if (error) throw error;
+  return row.id;
 }
 
 /** Gera URLs assinadas para visualização e download forçado de um documento privado. */

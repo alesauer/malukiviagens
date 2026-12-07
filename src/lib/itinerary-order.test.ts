@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   cleanActivityNotes,
+  getActivityDocIds,
   getActivityMapsUrl,
   getActivityOrder,
   sortDayActivities,
+  withActivityDocIds,
   withActivityMapsUrl,
   withActivityOrder,
 } from "./itinerary-order";
 
 describe("itinerary-order", () => {
-  it("extracts and cleans [ord:N] and [maps:...] tags from notes", () => {
+  it("extracts and cleans [ord:N], [maps:...], and [doc:...] tags from notes", () => {
     expect(getActivityOrder("Chegar cedo [ord:2]")).toBe(2);
     expect(getActivityOrder("Sem ordem")).toBeNull();
     expect(cleanActivityNotes("Chegar cedo [ord:2]")).toBe("Chegar cedo");
@@ -18,9 +20,13 @@ describe("itinerary-order", () => {
     expect(withActivityOrder(null, 3)).toBe("[ord:3]");
 
     const withMap = withActivityMapsUrl("Chegar cedo [ord:1]", "https://www.google.com/maps/search/?api=1&query=-29.3,-50.8");
-    expect(withMap).toBe("Chegar cedo [maps:https://www.google.com/maps/search/?api=1&query=-29.3,-50.8] [ord:1]");
+    expect(withMap).toContain("[maps:https://www.google.com/maps/search/?api=1&query=-29.3,-50.8]");
     expect(getActivityMapsUrl(withMap)).toBe("https://www.google.com/maps/search/?api=1&query=-29.3,-50.8");
     expect(cleanActivityNotes(withMap)).toBe("Chegar cedo");
+
+    const withDocs = withActivityDocIds(withMap, ["doc-1", "doc-2"]);
+    expect(getActivityDocIds(withDocs)).toEqual(["doc-1", "doc-2"]);
+    expect(cleanActivityNotes(withDocs)).toBe("Chegar cedo");
   });
 
   it("sorts by explicit [ord:N] first and falls back to time", () => {

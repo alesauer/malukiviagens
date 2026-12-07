@@ -1,6 +1,7 @@
 const ORDER_TAG_RE = /\[ord:(\d+)\]/g;
 const REF_TAG_RE = /\[ref:[^\]]+\]/g;
 const MAPS_TAG_RE = /\[maps:[^\]]+\]/g;
+const DOC_TAG_RE = /\[doc:[^\]]+\]/g;
 const SINGLE_ORDER_TAG_RE = /\[ord:(\d+)\]/;
 
 /** Extracts the numeric order from `[ord:N]` in notes, or null if absent. */
@@ -17,32 +18,75 @@ export function getActivityMapsUrl(notes: string | null | undefined): string {
   return match?.[1]?.trim() || "";
 }
 
-/** Removes internal `[ord:N]`, `[ref:...]`, and `[maps:...]` tags from notes for clean UI display. */
+/** Extracts linked document IDs from `[doc:...]` tags in notes. */
+export function getActivityDocIds(notes: string | null | undefined): string[] {
+  if (!notes) return [];
+  const matches = [...notes.matchAll(/\[doc:([^\]]+)\]/g)];
+  return Array.from(new Set(matches.map((m) => m[1]!.trim()).filter(Boolean)));
+}
+
+/** Removes internal `[ord:N]`, `[ref:...]`, `[maps:...]`, and `[doc:...]` tags from notes for clean UI display. */
 export function cleanActivityNotes(notes: string | null | undefined): string {
   if (!notes) return "";
   return notes
     .replace(ORDER_TAG_RE, "")
     .replace(REF_TAG_RE, "")
     .replace(MAPS_TAG_RE, "")
+    .replace(DOC_TAG_RE, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
 
-/** Returns notes updated with `[ord:order]`, preserving existing user notes, `[ref:...]`, and `[maps:...]`. */
+function collectPreservedTags(notes: string | null | undefined, omit?: { ord?: boolean; maps?: boolean; docs?: boolean }) {
+  if (!notes) return [];
+  const tags: string[] = [];
+  const refMatch = notes.match(/\[ref:[^\]]+\]/)?.[0];
+  if (refMatch) tags.push(refMatch);
+  if (!omit?.maps) {
+    const mapsMatch = notes.match(/\[maps:[^\]]+\]/)?.[0];
+    if (mapsMatch) tags.push(mapsMatch);
+  }
+  if (!omit?.docs) {
+    const docMatches = notes.match(DOC_TAG_RE) ?? [];
+    tags.push(...docMatches);
+  }
+  if (!omit?.ord) {
+    const ordMatch = notes.match(SINGLE_ORDER_TAG_RE)?.[0];
+    if (ordMatch) tags.push(ordMatch);
+  }
+  return tags;
+}
+
+/** Returns notes updated with `[ord:order]`, preserving existing user notes and internal tags. */
 export function withActivityOrder(notes: string | null | undefined, order: number): string {
-  const refMatch = notes?.match(/\[ref:[^\]]+\]/)?.[0];
-  const mapsMatch = notes?.match(/\[maps:[^\]]+\]/)?.[0];
   const cleaned = cleanActivityNotes(notes);
-  return [cleaned, refMatch, mapsMatch, `[ord:${order}]`].filter(Boolean).join(" ");
+  return [cleaned, ...collectPreservedTags(notes, { ord: true }), `[ord:${order}]`].filter(Boolean).join(" ");
 }
 
 /** Returns notes updated with `[maps:url]` (or without it if empty), preserving user notes and other tags. */
 export function withActivityMapsUrl(notes: string | null | undefined, mapsUrl: string): string | null {
-  const refMatch = notes?.match(/\[ref:[^\]]+\]/)?.[0];
-  const ordMatch = notes?.match(SINGLE_ORDER_TAG_RE)?.[0];
   const cleaned = cleanActivityNotes(notes);
   const cleanUrl = mapsUrl.trim();
-  const combined = [cleaned, refMatch, cleanUrl ? `[maps:${cleanUrl}]` : null, ordMatch]
+  const combined = [
+    cleaned,
+    ...collectPreservedTags(notes, { maps: true }),
+    cleanUrl ? `[maps:${cleanUrl}]` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return combined || null;
+}
+
+/** Appends `[doc:id]` tags to notes, preserving user notes and other internal tags. */
+export function withActivityDocIds(notes: string | null | undefined, docIds: string[]): string | null {
+  const cleaned = cleanActivityNotes(notes);
+  const existing = getActivityDocIds(notes);
+  const merged = Array.from(new Set([...existing, ...docIds.map((id) => id.trim()).filter(Boolean)]));
+  const combined = [
+    cleaned,
+    ...collectPreservedTags(notes, { docs: true }),
+    ...merged.map((id) => `[doc:${id}]`),
+  ]
     .filter(Boolean)
     .join(" ");
   return combined || null;

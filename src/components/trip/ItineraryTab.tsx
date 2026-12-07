@@ -55,13 +55,13 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { HIDDEN_FROM_ITINERARY_TAG, itineraryReservations } from "@/lib/reservation-fields";
-import { cleanActivityNotes, getActivityMapsUrl, getActivityOrder, sortDayActivities, withActivityMapsUrl, withActivityOrder } from "@/lib/itinerary-order";
+import { cleanActivityNotes, getActivityDocIds, getActivityMapsUrl, getActivityOrder, sortDayActivities, withActivityDocIds, withActivityMapsUrl, withActivityOrder } from "@/lib/itinerary-order";
 import { SuggestItineraryModal } from "@/components/trip/SuggestItineraryModal";
 import { AddTripItemDialog } from "@/components/trip/AddTripItemDialog";
 import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
-import { createDocumentPreviewUrls } from "@/lib/documents";
+import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
 
 type Props = {
   tripId: string;
@@ -160,6 +160,7 @@ export function ItineraryTab({
   const [dayAddTarget, setDayAddTarget] = useState<string | null>(null);
   const [selectedRes, setSelectedRes] = useState<ReservationRow | null>(null);
   const [previewDoc, setPreviewDoc] = useState<PreviewDocument | null>(null);
+  const [actUploading, setActUploading] = useState(false);
   const [editingActivity, setEditingActivity] = useState<(typeof data)[0] | null>(null);
   const [editForm, setEditForm] = useState({
     title: "",
@@ -250,12 +251,14 @@ export function ItineraryTab({
 
     const targetDate = editForm.date === "__undated__" || !editForm.date ? null : editForm.date;
     const existingOrder = getActivityOrder(editingActivity.notes);
+    const existingDocIds = getActivityDocIds(editingActivity.notes);
     const cleanedNotes = editForm.notes.trim();
     const withOrder =
       existingOrder !== null
         ? withActivityOrder(cleanedNotes, existingOrder)
         : cleanedNotes || null;
-    const finalNotes = withActivityMapsUrl(withOrder, editForm.maps_url);
+    const withMap = withActivityMapsUrl(withOrder, editForm.maps_url);
+    const finalNotes = existingDocIds.length > 0 ? withActivityDocIds(withMap, existingDocIds) : withMap;
 
     await m.update.mutateAsync({
       id: editingActivity.id,
@@ -371,7 +374,9 @@ export function ItineraryTab({
               {items.map((a, idx) => {
                 const TypeIcon = getActivityTypeIcon(a, res);
                 const matchedRes = getMatchingReservation(a, res);
-                const matchedDocsCount = matchedRes ? docs.filter((d) => d.reservation_id === matchedRes.id).length : 0;
+                const directDocsCount = getActivityDocIds(a.notes).length;
+                const matchedDocsCount =
+                  directDocsCount + (matchedRes ? docs.filter((d) => d.reservation_id === matchedRes.id).length : 0);
                 const displayNotes = cleanActivityNotes(a.notes);
                 return (
                 <li key={a.id} className="group flex items-start gap-3 rounded-xl px-2 py-2 hover:bg-muted">
@@ -740,6 +745,81 @@ export function ItineraryTab({
                   onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
                 />
               </div>
+
+              {(() => {
+                const linkedDocIds = getActivityDocIds(editingActivity.notes);
+                const linkedDocs = docs.filter((d) => linkedDocIds.includes(d.id));
+                return (
+                  <div className="space-y-2 rounded-xl border border-border/70 bg-secondary/30 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs font-medium">Arquivos anexados ({linkedDocs.length})</Label>
+                      {familyId && (
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-card border px-2.5 py-1 text-xs font-medium hover:border-primary/50">
+                          <Paperclip className="size-3" />
+                          {actUploading ? "Enviando…" : "Anexar arquivo"}
+                          <input
+                            type="file"
+                            multiple
+                            accept=".pdf,image/*"
+                            disabled={actUploading}
+                            className="hidden"
+                            onChange={async (e) => {
+                              const files = Array.from(e.target.files ?? []);
+                              e.target.value = "";
+                              if (!files.length || !familyId) return;
+                              setActUploading(true);
+                              try {
+                                const newIds: string[] = [];
+                                for (const file of files) {
+                                  if (file.size > 25 * 1024 * 1024) {
+                                    toast.error(`${file.name}: maior que 25 MB`);
+                                    continue;
+                                  }
+                                  newIds.push(await uploadTripDocument({ familyId, tripId, file, kind: "voucher" }));
+                                }
+                                if (newIds.length > 0) {
+                                  const nextNotes = withActivityDocIds(editingActivity.notes, newIds);
+                                  await m.update.mutateAsync({ id: editingActivity.id, notes: nextNotes });
+                                  setEditingActivity({ ...editingActivity, notes: nextNotes });
+                                  qc.invalidateQueries({ queryKey: ["documents", tripId] });
+                                  toast.success("Documento anexado à atividade!");
+                                }
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "Falha ao anexar arquivo");
+                              } finally {
+                                setActUploading(false);
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    {linkedDocs.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">Nenhum documento anexado.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {linkedDocs.map((d) => (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setPreviewDoc(await createDocumentPreviewUrls(d));
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "Falha ao abrir arquivo");
+                              }
+                            }}
+                            className="flex items-center gap-1.5 rounded-full bg-card border px-2.5 py-1 text-xs hover:border-primary/50 hover:text-primary transition-colors cursor-pointer"
+                          >
+                            <Paperclip className="size-3 shrink-0" />
+                            <span className="truncate max-w-[200px]">{d.file_name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <DialogFooter className="flex sm:justify-end gap-2 pt-2">
                 <Button

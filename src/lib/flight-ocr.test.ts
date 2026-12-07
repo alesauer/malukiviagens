@@ -45,6 +45,28 @@ describe("flight-ocr", () => {
     });
   });
 
+  it("parses car rental JSON with provider, code, pickup/dropoff, and address", () => {
+    const raw = `{
+      "title": "SUV Compacto · Jeep Renegade ou similar",
+      "provider": "Localiza",
+      "confirmation_code": "loc9988",
+      "starts_at": "2026-12-10T10:00",
+      "ends_at": "2026-12-15T10:00",
+      "address": "Aeroporto Salgado Filho, Porto Alegre - RS",
+      "cost": "980,00"
+    }`;
+
+    expect(parseReservationExtractionJson(raw)).toEqual({
+      title: "SUV Compacto · Jeep Renegade ou similar",
+      provider: "Localiza",
+      confirmation_code: "LOC9988",
+      starts_at: "2026-12-10T10:00",
+      ends_at: "2026-12-15T10:00",
+      address: "Aeroporto Salgado Filho, Porto Alegre - RS",
+      cost: "980",
+    });
+  });
+
   it("returns null for non-JSON responses", () => {
     expect(parseFlightExtractionJson("Não encontrei dados")).toBeNull();
   });

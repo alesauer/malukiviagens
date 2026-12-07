@@ -168,7 +168,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     onOpenChange(next);
   }
 
-  async function handleReservationOcrUpload(file: File | null, kind: "voo" | "hospedagem") {
+  async function handleReservationOcrUpload(file: File | null, kind: "voo" | "hospedagem" | "carro") {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) {
       toast.error("Arquivo maior que 25 MB.");
@@ -222,7 +222,9 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
       toast.success(
         kind === "voo"
           ? "Dados do voo extraídos! Confira os campos antes de salvar."
-          : "Dados da hospedagem extraídos! Confira os campos antes de salvar.",
+          : kind === "hospedagem"
+            ? "Dados da hospedagem extraídos! Confira os campos antes de salvar."
+            : "Dados do aluguel de carro extraídos! Confira os campos antes de salvar.",
       );
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Falha ao ler documento.");
@@ -585,7 +587,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
               {/* RESERVAS */}
               {resFields && (
                 <div className="space-y-3">
-                  {(selectedId === "voo" || selectedId === "hospedagem") && (
+                  {(selectedId === "voo" || selectedId === "hospedagem" || selectedId === "carro") && (
                     <div className="rounded-xl border border-dashed border-primary/40 bg-secondary/40 p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
@@ -593,7 +595,9 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
                           <span className="text-xs font-medium text-foreground truncate">
                             {selectedId === "voo"
                               ? "Importar bilhete com IA (opcional)"
-                              : "Importar voucher do hotel com IA (opcional)"}
+                              : selectedId === "hospedagem"
+                                ? "Importar voucher do hotel com IA (opcional)"
+                                : "Importar reserva do carro com IA (opcional)"}
                           </span>
                         </div>
                         <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card border px-3 py-1.5 text-xs font-medium hover:border-primary/60 transition-colors">

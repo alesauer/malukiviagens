@@ -332,14 +332,14 @@ Categorias permitidas para "category": "imperdivel", "passeio", "gastronomia", "
   });
 
 const ExtractReservationInput = z.object({
-  kind: z.enum(["voo", "hospedagem"]).default("voo"),
+  kind: z.enum(["voo", "hospedagem", "carro"]).default("voo"),
   fileName: z.string().min(1).max(200),
   text: z.string().max(25000).optional(),
   imageDataUrl: z.string().max(8_000_000).optional(),
   tripYear: z.string().max(10).optional(),
 });
 
-const RESERVATION_EXTRACTION_PROMPTS: Record<"voo" | "hospedagem", { docLabel: string; jsonShape: string }> = {
+const RESERVATION_EXTRACTION_PROMPTS: Record<"voo" | "hospedagem" | "carro", { docLabel: string; jsonShape: string }> = {
   voo: {
     docLabel: "bilhetes e confirmações de voo",
     jsonShape:
@@ -364,6 +364,19 @@ const RESERVATION_EXTRACTION_PROMPTS: Record<"voo" | "hospedagem", { docLabel: s
       `  "ends_at": "YYYY-MM-DDTHH:mm do check-out (se só houver data, use 12:00; ou vazio)",\n` +
       `  "address": "Endereço completo da hospedagem (ou vazio)",\n` +
       `  "cost": "Valor total numérico em reais, ex: 3200.00 (ou vazio)"\n` +
+      `}`,
+  },
+  carro: {
+    docLabel: "reservas e vouchers de aluguel de carro",
+    jsonShape:
+      `{\n` +
+      `  "title": "Modelo ou categoria do veículo (ex.: SUV compacto, Fiat Pulse ou similar)",\n` +
+      `  "provider": "Locadora (ex.: Localiza, Movida, Unidas, Hertz)",\n` +
+      `  "confirmation_code": "Número da reserva / código de confirmação",\n` +
+      `  "starts_at": "YYYY-MM-DDTHH:mm da retirada (ou vazio)",\n` +
+      `  "ends_at": "YYYY-MM-DDTHH:mm da devolução (ou vazio)",\n` +
+      `  "address": "Local ou endereço de retirada (ex.: Aeroporto de Guarulhos - GRU ou endereço da agência)",\n` +
+      `  "cost": "Valor total numérico em reais, ex: 890.00 (ou vazio)"\n` +
       `}`,
   },
 };

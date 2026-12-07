@@ -26,6 +26,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { extractReservationFromDocument } from "@/lib/ai.functions";
 import { prepareDocumentForOcr } from "@/lib/document-ocr";
+import { geocodeToGoogleMapsUrl } from "@/lib/maps-geocode";
+import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { CHECKLIST_CATEGORIES } from "@/lib/checklist-template";
 import { uploadTripDocument } from "@/lib/documents";
 import { DOC_KINDS, EXPENSE_CATEGORIES, fmtLongDay, tripDays } from "@/lib/format";
@@ -94,9 +96,10 @@ type Props = {
   familyId?: string | undefined;
   tripStart: string;
   tripEnd: string;
+  destination?: string | null | undefined;
 };
 
-export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripStart, tripEnd }: Props) {
+export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripStart, tripEnd, destination }: Props) {
   const qc = useQueryClient();
   const extractReservationFn = useServerFn(extractReservationFromDocument);
   const days = tripDays(tripStart, tripEnd);
@@ -195,6 +198,11 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
       }
 
       const f = res.data;
+      let autoMapsUrl = "";
+      if (f.address) {
+        const geo = await geocodeToGoogleMapsUrl(f.address, destination);
+        autoMapsUrl = geo.url;
+      }
       setResForm((prev) => ({
         ...prev,
         title: f.title || prev.title,
@@ -203,6 +211,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         starts_at: f.starts_at || prev.starts_at,
         ends_at: f.ends_at || prev.ends_at,
         address: f.address || prev.address,
+        maps_url: autoMapsUrl || prev.maps_url,
         cost: f.cost || prev.cost,
       }));
       setResFiles((prev) => (prev.some((p) => p.name === file.name && p.size === file.size) ? prev : [...prev, file]));
@@ -705,25 +714,16 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
                         </div>
                       )}
                       {resFields.address && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="space-y-1.5">
-                            <Label htmlFor="add-res-addr">{resFields.address}</Label>
-                            <Input
-                              id="add-res-addr"
-                              value={resForm.address}
-                              onChange={(e) => setResForm((p) => ({ ...p, address: e.target.value }))}
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="add-res-maps">Link Maps</Label>
-                            <Input
-                              id="add-res-maps"
-                              placeholder="https://maps.google.com/..."
-                              value={resForm.maps_url}
-                              onChange={(e) => setResForm((p) => ({ ...p, maps_url: e.target.value }))}
-                            />
-                          </div>
-                        </div>
+                        <AddressWithMapsFields
+                          addressLabel={resFields.address}
+                          address={resForm.address}
+                          mapsUrl={resForm.maps_url}
+                          onAddressChange={(v) => setResForm((p) => ({ ...p, address: v }))}
+                          onMapsUrlChange={(v) => setResForm((p) => ({ ...p, maps_url: v }))}
+                          destinationHint={destination}
+                          addressId="add-res-addr"
+                          mapsId="add-res-maps"
+                        />
                       )}
                       <div className="space-y-1.5">
                         <Label htmlFor="add-res-files">Anexo (voucher / bilhete)</Label>

@@ -866,6 +866,7 @@ function TripPage() {
         familyId={fid}
         tripStart={trip.start_date}
         tripEnd={trip.end_date}
+        destination={trip.main_destination}
       />
 
       <SendTripNotificationModal

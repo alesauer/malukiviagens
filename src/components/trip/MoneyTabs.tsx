@@ -23,6 +23,7 @@ import {
 } from "@/lib/reservation-fields";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
 import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
+import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
 import { deleteLinkedTimelineActivities } from "@/lib/itinerary-sync";
 
@@ -226,10 +227,17 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
                 {fields.end && <div className="min-w-0 space-y-1.5"><Label htmlFor="reservation-end">{fields.end}</Label><Input id="reservation-end" type="datetime-local" value={f.ends_at} onChange={(e) => setF({ ...f, ends_at: e.target.value })} /></div>}
               </div>
               <div className="space-y-1.5"><Label>Valor (R$)</Label><Input type="number" min="0" step="0.01" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} /></div>
-              {fields.address && <>
-                <div className="space-y-1.5"><Label htmlFor="reservation-address">{fields.address}</Label><Input id="reservation-address" placeholder="Rua, número, cidade" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></div>
-                <div className="space-y-1.5"><Label htmlFor="reservation-maps">Link do Google Maps (opcional)</Label><Input id="reservation-maps" type="url" placeholder="https://maps.app.goo.gl/..." value={f.maps_url} onChange={(e) => setF({ ...f, maps_url: e.target.value })} /></div>
-              </>}
+              {fields.address && (
+                <AddressWithMapsFields
+                  addressLabel={fields.address}
+                  address={f.address}
+                  mapsUrl={f.maps_url}
+                  onAddressChange={(v) => setF({ ...f, address: v })}
+                  onMapsUrlChange={(v) => setF({ ...f, maps_url: v })}
+                  addressId="reservation-address"
+                  mapsId="reservation-maps"
+                />
+              )}
               <div className="space-y-1.5">
                 <Label>Anexos (vouchers, comprovantes…)</Label>
                 <Input type="file" multiple accept=".pdf,image/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />

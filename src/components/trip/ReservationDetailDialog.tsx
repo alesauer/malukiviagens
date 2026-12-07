@@ -3,6 +3,7 @@ import { Paperclip } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
+import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -217,24 +218,15 @@ export function ReservationDetailDialog({ reservation, onClose, tripId, familyId
                 </div>
 
                 {fields.address && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="res-det-addr">{fields.address}</Label>
-                      <Input
-                        id="res-det-addr"
-                        value={form.address}
-                        onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="res-det-maps">Link Maps</Label>
-                      <Input
-                        id="res-det-maps"
-                        value={form.maps_url}
-                        onChange={(e) => setForm((p) => ({ ...p, maps_url: e.target.value }))}
-                      />
-                    </div>
-                  </div>
+                  <AddressWithMapsFields
+                    addressLabel={fields.address}
+                    address={form.address}
+                    mapsUrl={form.maps_url}
+                    onAddressChange={(v) => setForm((p) => ({ ...p, address: v }))}
+                    onMapsUrlChange={(v) => setForm((p) => ({ ...p, maps_url: v }))}
+                    addressId="res-det-addr"
+                    mapsId="res-det-maps"
+                  />
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">

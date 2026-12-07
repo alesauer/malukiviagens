@@ -17,6 +17,7 @@ import {
   PhoneCall,
   Plane,
   Plus,
+  Route,
   Shield,
   Sparkles,
   Ticket,
@@ -118,7 +119,18 @@ function getActivityTypeIcon(
   if (activity.title.startsWith("Documento:")) return FileText;
   if (activity.title.startsWith("Emergência:")) return PhoneCall;
   if (activity.notes?.startsWith("Gasto (")) return WalletCards;
+  if (activity.location?.includes(" → ")) return Route;
   return Compass;
+}
+
+function activityLocationHref(location: string): string {
+  if (location.includes(" → ")) {
+    const [origin, dest] = location.split(" → ");
+    if (origin && dest) {
+      return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin.trim())}&destination=${encodeURIComponent(dest.trim())}`;
+    }
+  }
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
 }
 
 export function ItineraryTab({
@@ -376,7 +388,7 @@ export function ItineraryTab({
                     <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground mt-0.5">
                       {a.time && <span className="flex items-center gap-1"><Clock className="size-3" />{a.time.slice(0, 5)}</span>}
                       {a.location && (
-                        <a className="flex items-center gap-1 hover:text-primary" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.location)}`}>
+                        <a className="flex items-center gap-1 hover:text-primary" target="_blank" rel="noreferrer" href={activityLocationHref(a.location)}>
                           <MapPin className="size-3" />{a.location}
                         </a>
                       )}

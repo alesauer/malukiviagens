@@ -13,6 +13,7 @@ import {
   Loader2,
   PhoneCall,
   Plane,
+  Route,
   Shield,
   Sparkles,
   Ticket,
@@ -115,7 +116,8 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
   const [saving, setSaving] = useState(false);
 
   // Atividade
-  const [actForm, setActForm] = useState({ title: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
+  const [activityMode, setActivityMode] = useState<"normal" | "rota">("normal");
+  const [actForm, setActForm] = useState({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
 
   // Reserva
   const [resForm, setResForm] = useState({ title: "", provider: "", confirmation_code: "", starts_at: "", ends_at: "", cost: "", address: "", maps_url: "" });
@@ -146,7 +148,8 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     setOcrFilledFile(null);
     setAddToTimeline(opt.defaultTimeline);
     setTimelineDay(days[0] ?? "__undated__");
-    setActForm({ title: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
+    setActivityMode("normal");
+    setActForm({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
     setResForm({ title: "", provider: "", confirmation_code: "", starts_at: "", ends_at: "", cost: "", address: "", maps_url: "" });
     setResFiles([]);
     setResTimelineDay("__from_start__");
@@ -261,8 +264,17 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     setSaving(true);
     try {
       if (selectedId === "atividade") {
-        if (!actForm.title.trim()) {
-          toast.error("Informe o título do passeio.");
+        const isRoute = activityMode === "rota";
+        const origin = actForm.origin.trim();
+        const dest = actForm.destination.trim();
+        if (isRoute && (!origin || !dest)) {
+          toast.error("Informe a origem e o destino da rota.");
+          setSaving(false);
+          return;
+        }
+        const finalTitle = actForm.title.trim() || (isRoute ? `${origin} → ${dest}` : "");
+        if (!finalTitle) {
+          toast.error(isRoute ? "Informe o nome da rota." : "Informe o título do passeio.");
           setSaving(false);
           return;
         }
@@ -271,20 +283,27 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         const notes = addToTimeline
           ? rawNotes || null
           : [rawNotes, HIDDEN_FROM_ITINERARY_TAG].filter(Boolean).join(" ");
+        const finalLocation = isRoute ? `${origin} → ${dest}` : actForm.location.trim() || null;
 
         const { error } = await supabase.from("activities").insert({
           trip_id: tripId,
           family_id: familyId,
-          title: actForm.title.trim(),
+          title: finalTitle,
           date: targetDate,
           time: addToTimeline && actForm.time ? `${actForm.time}:00` : null,
-          location: actForm.location.trim() || null,
+          location: finalLocation,
           estimated_cost: actForm.cost ? Number(actForm.cost) : 0,
           notes,
         });
         if (error) throw error;
         qc.invalidateQueries({ queryKey: ["activities", tripId] });
-        toast.success(addToTimeline ? "Passeio adicionado à timeline!" : "Passeio salvo fora da timeline!");
+        toast.success(
+          addToTimeline
+            ? isRoute
+              ? "Rota adicionada à timeline!"
+              : "Passeio adicionado à timeline!"
+            : "Salvo fora da timeline!",
+        );
       } else if (currentOption.reservationKind) {
         if (!resForm.title.trim()) {
           toast.error("Informe o título da reserva.");
@@ -512,17 +531,72 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
               {/* ATIVIDADE */}
               {selectedId === "atividade" && (
                 <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-secondary/50 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setActivityMode("normal")}
+                      className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition cursor-pointer ${
+                        activityMode === "normal"
+                          ? "bg-card text-primary shadow-soft"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Compass className="size-3.5" />
+                      Atividade normal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActivityMode("rota")}
+                      className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition cursor-pointer ${
+                        activityMode === "rota"
+                          ? "bg-card text-primary shadow-soft"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Route className="size-3.5" />
+                      Rota (Origem / Destino)
+                    </button>
+                  </div>
+
                   <div className="space-y-1.5">
-                    <Label htmlFor="add-act-title">Título *</Label>
+                    <Label htmlFor="add-act-title">
+                      {activityMode === "rota" ? "Nome da rota *" : "Título *"}
+                    </Label>
                     <Input
                       id="add-act-title"
                       autoFocus
                       required
-                      placeholder="Ex.: Passeio no Lago Negro"
+                      placeholder={activityMode === "rota" ? "Ex.: Trajeto Gramado → Canela" : "Ex.: Passeio no Lago Negro"}
                       value={actForm.title}
                       onChange={(e) => setActForm((p) => ({ ...p, title: e.target.value }))}
                     />
                   </div>
+
+                  {activityMode === "rota" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-act-origin">Origem *</Label>
+                        <Input
+                          id="add-act-origin"
+                          required
+                          placeholder="Ex.: Gramado"
+                          value={actForm.origin}
+                          onChange={(e) => setActForm((p) => ({ ...p, origin: e.target.value }))}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-act-dest">Destino *</Label>
+                        <Input
+                          id="add-act-dest"
+                          required
+                          placeholder="Ex.: Canela"
+                          value={actForm.destination}
+                          onChange={(e) => setActForm((p) => ({ ...p, destination: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {addToTimeline && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
@@ -550,16 +624,18 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
                   )}
                   {showMoreDetails && (
                     <div className="space-y-3 pt-1">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="add-act-loc">Local</Label>
-                          <Input
-                            id="add-act-loc"
-                            placeholder="Ex.: Centro"
-                            value={actForm.location}
-                            onChange={(e) => setActForm((p) => ({ ...p, location: e.target.value }))}
-                          />
-                        </div>
+                      <div className={activityMode === "normal" ? "grid grid-cols-1 sm:grid-cols-2 gap-3" : "space-y-1.5"}>
+                        {activityMode === "normal" && (
+                          <div className="space-y-1.5">
+                            <Label htmlFor="add-act-loc">Local</Label>
+                            <Input
+                              id="add-act-loc"
+                              placeholder="Ex.: Centro"
+                              value={actForm.location}
+                              onChange={(e) => setActForm((p) => ({ ...p, location: e.target.value }))}
+                            />
+                          </div>
+                        )}
                         <div className="space-y-1.5">
                           <Label htmlFor="add-act-cost">Custo estimado (R$)</Label>
                           <Input

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { parseFlightExtractionJson } from "@/lib/flight-ocr";
 
 const Input = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) })).min(1).max(30),
@@ -327,6 +328,106 @@ Categorias permitidas para "category": "imperdivel", "passeio", "gastronomia", "
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Tempo limite esgotado";
       return { ok: false as const, error: "TIMEOUT" as const, message: `Falha ao consultar IA: ${msg}` };
+    }
+  });
+
+const ExtractFlightInput = z.object({
+  fileName: z.string().min(1).max(200),
+  text: z.string().max(25000).optional(),
+  imageDataUrl: z.string().max(8_000_000).optional(),
+  tripYear: z.string().max(10).optional(),
+});
+
+export const extractFlightFromDocument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => ExtractFlightInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const cfg = await getActiveAiConfig(context);
+    if (!cfg.activeKey && (!cfg.gatewayKey || !cfg.connectionKey)) {
+      return {
+        ok: false as const,
+        message: "Configure uma chave de IA em Outros > Geral > IA para ler documentos automaticamente.",
+      };
+    }
+
+    const hasText = Boolean(data.text?.trim());
+    const hasImage = Boolean(data.imageDataUrl?.trim());
+    if (!hasText && !hasImage) {
+      return {
+        ok: false as const,
+        message: "Não foi possível extrair conteúdo legível deste arquivo.",
+      };
+    }
+
+    const { endpoint, model, headers } = buildAiRequestTarget(cfg);
+    if (!hasText && hasImage && !(cfg.activeKey && cfg.activeProvider === "openai")) {
+      return {
+        ok: false as const,
+        message: "Leitura direta de imagens/prints requer OpenAI configurada em Outros > Geral > IA. Para DeepSeek, envie o PDF original com texto selecionável.",
+      };
+    }
+
+    const yearHint = data.tripYear ? `Ano de referência da viagem: ${data.tripYear}.` : "";
+    const systemPrompt =
+      "Você extrai dados de bilhetes e confirmações de voo para o app Maluki Viagens. Responda APENAS com um objeto JSON válido (sem explicações).";
+    const userInstructions =
+      `Extraia os dados do voo do documento "${data.fileName}". ${yearHint}\n` +
+      `Retorne EXATAMENTE este JSON:\n` +
+      `{\n` +
+      `  "title": "Origem → Destino · Número do voo (ex.: São Paulo (GRU) → Recife (REC) · LA 3456)",\n` +
+      `  "provider": "Companhia aérea (ex.: LATAM, Azul, Gol)",\n` +
+      `  "confirmation_code": "Código localizador da reserva",\n` +
+      `  "starts_at": "YYYY-MM-DDTHH:mm da partida (ou vazio se não encontrar)",\n` +
+      `  "ends_at": "YYYY-MM-DDTHH:mm da chegada ou voo de volta se houver (ou vazio)",\n` +
+      `  "cost": "Valor total numérico em reais, ex: 1450.50 (ou vazio)"\n` +
+      `}`;
+
+    const userContent = hasText
+      ? `${userInstructions}\n\nTexto extraído do documento:\n${data.text!.slice(0, 18000)}`
+      : [
+          { type: "text", text: userInstructions },
+          { type: "image_url", image_url: { url: data.imageDataUrl! } },
+        ];
+
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userContent },
+          ],
+          stream: false,
+          max_tokens: 500,
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+
+      if (!response.ok) {
+        return {
+          ok: false as const,
+          message: `Falha ao consultar a IA (status ${response.status}).`,
+        };
+      }
+
+      const res = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+      const rawText = res.choices?.[0]?.message?.content?.trim() || "";
+      const flight = parseFlightExtractionJson(rawText);
+      if (!flight) {
+        return {
+          ok: false as const,
+          message: "A IA não conseguiu identificar os dados do voo neste documento.",
+        };
+      }
+
+      return { ok: true as const, flight };
+    } catch (err: unknown) {
+      return {
+        ok: false as const,
+        message: err instanceof Error ? err.message : "Tempo limite ao ler documento.",
+      };
     }
   });
 

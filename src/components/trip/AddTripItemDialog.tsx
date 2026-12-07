@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
   Bed,
@@ -9,10 +10,13 @@ import {
   ChevronUp,
   Compass,
   FileText,
+  Loader2,
   PhoneCall,
   Plane,
   Shield,
+  Sparkles,
   Ticket,
+  Upload,
   Utensils,
   WalletCards,
   type LucideIcon,
@@ -20,6 +24,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { extractFlightFromDocument } from "@/lib/ai.functions";
+import { prepareDocumentForOcr } from "@/lib/document-ocr";
 import { CHECKLIST_CATEGORIES } from "@/lib/checklist-template";
 import { uploadTripDocument } from "@/lib/documents";
 import { DOC_KINDS, EXPENSE_CATEGORIES, fmtLongDay, tripDays } from "@/lib/format";
@@ -92,11 +98,14 @@ type Props = {
 
 export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripStart, tripEnd }: Props) {
   const qc = useQueryClient();
+  const extractFlightFn = useServerFn(extractFlightFromDocument);
   const days = tripDays(tripStart, tripEnd);
 
   const [step, setStep] = useState<"pick" | "form">("pick");
   const [selectedId, setSelectedId] = useState<AddItemOptionId>("atividade");
   const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrFilledFile, setOcrFilledFile] = useState<string | null>(null);
   const [addToTimeline, setAddToTimeline] = useState(true);
   const [timelineDay, setTimelineDay] = useState<string>(days[0] ?? "__undated__");
   const [saving, setSaving] = useState(false);
@@ -129,6 +138,8 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     const opt = ADD_ITEM_OPTIONS.find((o) => o.id === nextId) ?? ADD_ITEM_OPTIONS[0]!;
     setSelectedId(nextId);
     setShowMoreDetails(false);
+    setOcrLoading(false);
+    setOcrFilledFile(null);
     setAddToTimeline(opt.defaultTimeline);
     setTimelineDay(days[0] ?? "__undated__");
     setActForm({ title: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
@@ -152,6 +163,57 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
       resetFormState("atividade");
     }
     onOpenChange(next);
+  }
+
+  async function handleFlightOcrUpload(file: File | null) {
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) {
+      toast.error("Arquivo maior que 25 MB.");
+      return;
+    }
+
+    setOcrLoading(true);
+    setOcrFilledFile(null);
+    try {
+      const payload = await prepareDocumentForOcr(file);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+
+      const res = await extractFlightFn({
+        data: {
+          ...payload,
+          tripYear: tripStart.slice(0, 4),
+        },
+        headers,
+      });
+
+      if (!res.ok) {
+        toast.error(res.message);
+        return;
+      }
+
+      const f = res.flight;
+      setResForm((prev) => ({
+        ...prev,
+        title: f.title || prev.title,
+        provider: f.provider || prev.provider,
+        confirmation_code: f.confirmation_code || prev.confirmation_code,
+        starts_at: f.starts_at || prev.starts_at,
+        ends_at: f.ends_at || prev.ends_at,
+        cost: f.cost || prev.cost,
+      }));
+      setResFiles((prev) => (prev.some((p) => p.name === file.name && p.size === file.size) ? prev : [...prev, file]));
+      if (f.provider || f.confirmation_code || f.cost) {
+        setShowMoreDetails(true);
+      }
+      setOcrFilledFile(file.name);
+      toast.success("Dados do voo extraídos! Confira os campos antes de salvar.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Falha ao ler documento.");
+    } finally {
+      setOcrLoading(false);
+    }
   }
 
   async function addTimelineReminder(title: string, notes?: string | null, estimatedCost = 0) {
@@ -508,6 +570,47 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
               {/* RESERVAS */}
               {resFields && (
                 <div className="space-y-3">
+                  {selectedId === "voo" && (
+                    <div className="rounded-xl border border-dashed border-primary/40 bg-secondary/40 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Sparkles className="size-4 shrink-0 text-primary" />
+                          <span className="text-xs font-medium text-foreground truncate">
+                            Importar bilhete com IA (opcional)
+                          </span>
+                        </div>
+                        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card border px-3 py-1.5 text-xs font-medium hover:border-primary/60 transition-colors">
+                          {ocrLoading ? (
+                            <>
+                              <Loader2 className="size-3.5 animate-spin text-primary" />
+                              Lendo…
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="size-3.5 text-primary" />
+                              PDF ou imagem
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept=".pdf,image/*"
+                            disabled={ocrLoading}
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] ?? null;
+                              e.target.value = "";
+                              void handleFlightOcrUpload(f);
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {ocrFilledFile && (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                          Preenchido a partir de <strong>{ocrFilledFile}</strong> (anexado automaticamente). Valide os dados abaixo.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     <Label htmlFor="add-res-title">{resFields.title} *</Label>
                     <Input

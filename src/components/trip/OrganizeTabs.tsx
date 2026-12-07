@@ -26,6 +26,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
 import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
+import { deleteLinkedTimelineActivities } from "@/lib/itinerary-sync";
 import { useTripMutations, useTripRows } from "@/lib/trip-data";
 import { DOC_KINDS, fmtDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -351,7 +352,17 @@ export function ChecklistTab({ tripId, familyId }: Props) {
                         type="button"
                         aria-label="Remover item"
                         className="opacity-70 sm:opacity-0 transition-opacity group-hover:opacity-100 sm:group-focus-within:opacity-100 p-1 text-muted-foreground hover:text-destructive shrink-0"
-                        onClick={() => m.remove.mutate(i.id)}
+                        onClick={() =>
+                          m.remove.mutate(i.id, {
+                            onSuccess: () => {
+                              void deleteLinkedTimelineActivities(
+                                tripId,
+                                { type: "checklist", title: i.title },
+                                qc,
+                              );
+                            },
+                          })
+                        }
                       >
                         <Trash2 className="size-4" />
                       </button>
@@ -453,10 +464,15 @@ export function DocumentsTab({ tripId, familyId }: Props) {
     }
   }
 
-  async function remove(id: string, path: string) {
-    await supabase.storage.from("documents").remove([path]);
-    await supabase.from("documents").delete().eq("id", id);
+  async function remove(doc: { id: string; file_path: string; title: string; file_name: string }) {
+    await supabase.storage.from("documents").remove([doc.file_path]);
+    await supabase.from("documents").delete().eq("id", doc.id);
     qc.invalidateQueries({ queryKey: ["documents", tripId] });
+    void deleteLinkedTimelineActivities(
+      tripId,
+      { type: "document", title: doc.title, file_name: doc.file_name },
+      qc,
+    );
   }
 
   return (
@@ -482,7 +498,7 @@ export function DocumentsTab({ tripId, familyId }: Props) {
               <p className="text-xs text-muted-foreground">{DOC_KINDS[d.kind]} · {fmtDate(d.created_at)}</p>
             </div>
             <Button variant="ghost" size="icon" aria-label="Abrir" onClick={() => open(d)}><Download /></Button>
-            <Button variant="ghost" size="icon" aria-label="Excluir" onClick={() => remove(d.id, d.file_path)}><Trash2 /></Button>
+            <Button variant="ghost" size="icon" aria-label="Excluir" onClick={() => remove(d)}><Trash2 /></Button>
           </div>
         ))}
       </div>
@@ -494,6 +510,7 @@ export function DocumentsTab({ tripId, familyId }: Props) {
 export function EmergencyTab({ tripId, familyId }: Props) {
   const { data = [] } = useTripRows("emergency_contacts", tripId);
   const m = useTripMutations("emergency_contacts", tripId, familyId);
+  const qc = useQueryClient();
   const [f, setF] = useState({ name: "", phone: "", notes: "" });
   const [editingContact, setEditingContact] = useState<(typeof data)[number] | null>(null);
   const [editForm, setEditForm] = useState({ name: "", phone: "", notes: "" });
@@ -533,7 +550,24 @@ export function EmergencyTab({ tripId, familyId }: Props) {
             </div>
             <Button asChild size="icon" className="rounded-full shrink-0" aria-label={`Ligar para ${c.name}`}><a href={`tel:${c.phone}`}><Phone /></a></Button>
             <Button variant="ghost" size="icon" aria-label="Editar" onClick={() => openEditContact(c)}><Pencil className="size-4" /></Button>
-            <Button variant="ghost" size="icon" aria-label="Remover" onClick={() => m.remove.mutate(c.id)}><Trash2 className="size-4" /></Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Remover"
+              onClick={() =>
+                m.remove.mutate(c.id, {
+                  onSuccess: () => {
+                    void deleteLinkedTimelineActivities(
+                      tripId,
+                      { type: "emergency", name: c.name },
+                      qc,
+                    );
+                  },
+                })
+              }
+            >
+              <Trash2 className="size-4" />
+            </Button>
           </div>
         ))}
       </div>

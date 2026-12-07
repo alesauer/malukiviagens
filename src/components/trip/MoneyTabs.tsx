@@ -24,6 +24,7 @@ import {
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
 import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
 import { createDocumentPreviewUrls, uploadTripDocument } from "@/lib/documents";
+import { deleteLinkedTimelineActivities } from "@/lib/itinerary-sync";
 
 type Props = { tripId: string; familyId?: string | undefined };
 type ReservationsTabProps = Props & {
@@ -343,7 +344,28 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
                 >
                   <Pencil className="size-4" />
                 </button>
-                <button aria-label="Remover" onClick={() => m.remove.mutate(r.id)} className="p-1.5 text-muted-foreground hover:text-destructive"><Trash2 className="size-4" /></button>
+                <button
+                  aria-label="Remover"
+                  onClick={() =>
+                    m.remove.mutate(r.id, {
+                      onSuccess: () => {
+                        void deleteLinkedTimelineActivities(
+                          tripId,
+                          {
+                            type: "reservation",
+                            kind: r.kind,
+                            title: r.title,
+                            confirmation_code: r.confirmation_code,
+                          },
+                          qc,
+                        );
+                      },
+                    })
+                  }
+                  className="p-1.5 text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="size-4" />
+                </button>
               </div>
             </div>
           </div>
@@ -368,6 +390,7 @@ export function ExpensesTab({ tripId, familyId, budget }: Props & { budget: numb
   const { data = [] } = useTripRows("expenses", tripId);
   const { data: res = [] } = useTripRows("reservations", tripId);
   const m = useTripMutations("expenses", tripId, familyId);
+  const qc = useQueryClient();
   const [f, setF] = useState({ description: "", category: "alimentacao", amount: "", paid_by: "" });
   const [editingExp, setEditingExp] = useState<(typeof data)[number] | null>(null);
   const [editExpForm, setEditExpForm] = useState({ description: "", category: "alimentacao", amount: "", paid_by: "" });
@@ -436,7 +459,22 @@ export function ExpensesTab({ tripId, familyId, budget }: Props & { budget: numb
               </div>
               <span className="font-semibold">{brl(e.amount)}</span>
               <button type="button" aria-label="Editar gasto" onClick={() => openEditExp(e)} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-4" /></button>
-              <button aria-label="Remover" onClick={() => m.remove.mutate(e.id)}><Trash2 className="size-4 text-muted-foreground hover:text-destructive" /></button>
+              <button
+                aria-label="Remover"
+                onClick={() =>
+                  m.remove.mutate(e.id, {
+                    onSuccess: () => {
+                      void deleteLinkedTimelineActivities(
+                        tripId,
+                        { type: "expense", description: e.description },
+                        qc,
+                      );
+                    },
+                  })
+                }
+              >
+                <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
+              </button>
             </div>
           ))}
         </div>

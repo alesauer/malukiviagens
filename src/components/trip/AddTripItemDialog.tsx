@@ -26,6 +26,7 @@ import { DOC_KINDS, EXPENSE_CATEGORIES, fmtLongDay, tripDays } from "@/lib/forma
 import {
   HIDDEN_FROM_ITINERARY_TAG,
   applicableReservationValues,
+  buildTimelineActivitiesForReservation,
   reservationFields,
   type ReservationKind,
 } from "@/lib/reservation-fields";
@@ -245,33 +246,24 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         }
 
         if (addToTimeline) {
-          let actDate: string | null = null;
-          let actTime: string | null = null;
-          if (resForm.starts_at && resForm.starts_at.includes("T")) {
-            const [dPart, tPart] = resForm.starts_at.split("T");
-            actDate = dPart || null;
-            actTime = tPart ? `${tPart.slice(0, 5)}:00` : null;
-          }
-          if (resTimelineDay === "__undated__") {
-            actDate = null;
-          } else if (resTimelineDay !== "__from_start__") {
-            actDate = resTimelineDay;
-          }
-          const noteParts = [
-            values.provider ? `${fields.provider}: ${values.provider}` : null,
-            values.confirmation_code ? `Cód. ${values.confirmation_code}` : null,
-          ].filter(Boolean);
-
-          const { error: actErr } = await supabase.from("activities").insert({
-            trip_id: tripId,
-            family_id: familyId,
-            title: resForm.title.trim(),
-            date: actDate,
-            time: actTime,
-            location: values.address.trim() || null,
-            estimated_cost: Number(resForm.cost || 0),
-            notes: noteParts.length ? noteParts.join(" · ") : null,
+          const entries = buildTimelineActivitiesForReservation({
+            kind,
+            title: resForm.title,
+            starts_at: resForm.starts_at,
+            ends_at: values.ends_at,
+            provider: values.provider,
+            confirmation_code: values.confirmation_code,
+            address: values.address,
+            cost: Number(resForm.cost || 0),
+            itineraryDay: resTimelineDay,
           });
+          const { error: actErr } = await supabase.from("activities").insert(
+            entries.map((entry) => ({
+              trip_id: tripId,
+              family_id: familyId,
+              ...entry,
+            })),
+          );
           if (actErr) throw actErr;
           qc.invalidateQueries({ queryKey: ["activities", tripId] });
         }
@@ -536,29 +528,43 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
                         onChange={(e) => setResForm((p) => ({ ...p, starts_at: e.target.value }))}
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="add-res-cost">Valor (R$)</Label>
-                      <Input
-                        id="add-res-cost"
-                        type="number"
-                        step="0.01"
-                        placeholder="0,00"
-                        value={resForm.cost}
-                        onChange={(e) => setResForm((p) => ({ ...p, cost: e.target.value }))}
-                      />
-                    </div>
+                    {resFields.end ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-res-end">{resFields.end}</Label>
+                        <Input
+                          id="add-res-end"
+                          type="datetime-local"
+                          value={resForm.ends_at}
+                          onChange={(e) => setResForm((p) => ({ ...p, ends_at: e.target.value }))}
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-res-cost">Valor (R$)</Label>
+                        <Input
+                          id="add-res-cost"
+                          type="number"
+                          step="0.01"
+                          placeholder="0,00"
+                          value={resForm.cost}
+                          onChange={(e) => setResForm((p) => ({ ...p, cost: e.target.value }))}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {showMoreDetails && (
                     <div className="space-y-3 pt-1">
                       {resFields.end && (
                         <div className="space-y-1.5">
-                          <Label htmlFor="add-res-end">{resFields.end}</Label>
+                          <Label htmlFor="add-res-cost">Valor (R$)</Label>
                           <Input
-                            id="add-res-end"
-                            type="datetime-local"
-                            value={resForm.ends_at}
-                            onChange={(e) => setResForm((p) => ({ ...p, ends_at: e.target.value }))}
+                            id="add-res-cost"
+                            type="number"
+                            step="0.01"
+                            placeholder="0,00"
+                            value={resForm.cost}
+                            onChange={(e) => setResForm((p) => ({ ...p, cost: e.target.value }))}
                           />
                         </div>
                       )}

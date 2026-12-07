@@ -3,6 +3,7 @@ import {
   HIDDEN_FROM_ITINERARY_TAG,
   RESERVATION_KIND_ORDER,
   applicableReservationValues,
+  buildTimelineActivitiesForReservation,
   cleanReservationNotes,
   itineraryReservations,
   reservationFields,
@@ -42,5 +43,21 @@ describe("reservation fields by type", () => {
     expect(itineraryReservations(rows)[0]?.kind).toBe("voo");
     expect(cleanReservationNotes(rows[0]?.notes)).toBe("Check-in tardio");
     expect(RESERVATION_KIND_ORDER).toHaveLength(7);
+  });
+
+  it("creates both departure and return/arrival timeline activities when flight ends on a different day", () => {
+    const entries = buildTimelineActivitiesForReservation({
+      kind: "voo",
+      title: "SP → Recife",
+      starts_at: "2026-12-10T08:00",
+      ends_at: "2026-12-20T18:30",
+      provider: "LATAM",
+      confirmation_code: "XYZ123",
+      cost: 1200,
+    });
+
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ title: "SP → Recife", date: "2026-12-10", time: "08:00:00", estimated_cost: 1200 });
+    expect(entries[1]).toMatchObject({ title: "SP → Recife (Chegada)", date: "2026-12-20", time: "18:30:00", estimated_cost: 0 });
   });
 });

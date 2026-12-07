@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   HIDDEN_FROM_ITINERARY_TAG,
   applicableReservationValues,
+  buildTimelineActivitiesForReservation,
   cleanReservationNotes,
   reservationFields,
   type ReservationKind,
@@ -121,32 +122,24 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
     if (files.length) await attach(row.id, files);
 
     if (addToItinerary) {
-      let actDate: string | null = null;
-      let actTime: string | null = null;
-      if (values.starts_at && values.starts_at.includes("T")) {
-        const [dPart, tPart] = values.starts_at.split("T");
-        actDate = dPart || null;
-        actTime = tPart ? `${tPart.slice(0, 5)}:00` : null;
-      }
-      if (itineraryDay === "__undated__") {
-        actDate = null;
-      } else if (itineraryDay !== "__from_start__") {
-        actDate = itineraryDay;
-      }
-      const noteParts = [
-        values.provider ? `${fields.provider}: ${values.provider}` : null,
-        values.confirmation_code ? `Cód. ${values.confirmation_code}` : null,
-      ].filter(Boolean);
-      const { error: actErr } = await supabase.from("activities").insert({
-        trip_id: tripId,
-        family_id: familyId,
+      const entries = buildTimelineActivitiesForReservation({
+        kind: values.kind,
         title: values.title,
-        date: actDate,
-        time: actTime,
-        location: values.address || null,
-        estimated_cost: Number(values.cost || 0),
-        notes: noteParts.length ? noteParts.join(" · ") : null,
+        starts_at: values.starts_at,
+        ends_at: values.ends_at,
+        provider: values.provider,
+        confirmation_code: values.confirmation_code,
+        address: values.address,
+        cost: Number(values.cost || 0),
+        itineraryDay,
       });
+      const { error: actErr } = await supabase.from("activities").insert(
+        entries.map((entry) => ({
+          trip_id: tripId,
+          family_id: familyId,
+          ...entry,
+        })),
+      );
       if (actErr) toast.error(`Salvo, mas falhou ao adicionar ao roteiro: ${actErr.message}`);
       qc.invalidateQueries({ queryKey: ["activities", tripId] });
     }

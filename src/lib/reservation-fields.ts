@@ -67,3 +67,67 @@ export function applicableReservationValues<T extends { provider: string; confir
     maps_url: fields.address ? values.maps_url : "",
   };
 }
+
+function splitLocalDatetime(dt: string | undefined): { date: string | null; time: string | null } {
+  if (!dt || !dt.includes("T")) return { date: null, time: null };
+  const [dPart, tPart] = dt.split("T");
+  return {
+    date: dPart || null,
+    time: tPart ? `${tPart.slice(0, 5)}:00` : null,
+  };
+}
+
+/** Builds 1 (start) or 2 (start + end when end is on a different day) timeline activities for a reservation. */
+export function buildTimelineActivitiesForReservation(params: {
+  kind: string;
+  title: string;
+  starts_at: string;
+  ends_at: string;
+  provider?: string;
+  confirmation_code?: string;
+  address?: string;
+  cost?: number;
+  itineraryDay?: string;
+}) {
+  const fields = reservationFields(params.kind);
+  const start = splitLocalDatetime(params.starts_at);
+  const end = splitLocalDatetime(params.ends_at);
+
+  let actDate: string | null = start.date;
+  if (params.itineraryDay === "__undated__") {
+    actDate = null;
+  } else if (params.itineraryDay && params.itineraryDay !== "__from_start__") {
+    actDate = params.itineraryDay;
+  }
+
+  const noteParts = [
+    params.provider?.trim() && fields.provider ? `${fields.provider}: ${params.provider.trim()}` : null,
+    params.confirmation_code?.trim() ? `Cód. ${params.confirmation_code.trim()}` : null,
+  ].filter(Boolean);
+  const notes = noteParts.length ? noteParts.join(" · ") : null;
+
+  const entries = [
+    {
+      title: params.title.trim(),
+      date: actDate,
+      time: start.time,
+      location: params.address?.trim() || null,
+      estimated_cost: params.cost ?? 0,
+      notes,
+    },
+  ];
+
+  const isFromStart = !params.itineraryDay || params.itineraryDay === "__from_start__";
+  if (isFromStart && fields.end && end.date && end.date !== actDate) {
+    entries.push({
+      title: `${params.title.trim()} (${fields.end})`,
+      date: end.date,
+      time: end.time,
+      location: params.address?.trim() || null,
+      estimated_cost: 0,
+      notes,
+    });
+  }
+
+  return entries;
+}

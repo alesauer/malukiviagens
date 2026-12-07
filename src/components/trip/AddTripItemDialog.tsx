@@ -1,11 +1,12 @@
 import { useState } from "react";
 import {
+  ArrowLeft,
   Bed,
   Bus,
   Car,
-  Check,
   CheckSquare,
-  ChevronsUpDown,
+  ChevronDown,
+  ChevronUp,
   Compass,
   FileText,
   PhoneCall,
@@ -28,27 +29,16 @@ import {
   reservationFields,
   type ReservationKind,
 } from "@/lib/reservation-fields";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -69,26 +59,25 @@ export type AddItemOptionId =
 
 type OptionMeta = {
   id: AddItemOptionId;
-  label: string;
-  group: string;
+  shortLabel: string;
   icon: LucideIcon;
   defaultTimeline: boolean;
   reservationKind?: ReservationKind;
 };
 
 export const ADD_ITEM_OPTIONS: readonly OptionMeta[] = [
-  { id: "atividade", label: "Roteiro · Atividade / Passeio", group: "Roteiro", icon: Compass, defaultTimeline: true },
-  { id: "hospedagem", label: "Reservas · Hospedagem", group: "Reservas", icon: Bed, defaultTimeline: false, reservationKind: "hospedagem" },
-  { id: "voo", label: "Reservas · Transporte (Voo)", group: "Reservas", icon: Plane, defaultTimeline: true, reservationKind: "voo" },
-  { id: "onibus", label: "Reservas · Transporte (Ônibus / Trem)", group: "Reservas", icon: Bus, defaultTimeline: true, reservationKind: "onibus" },
-  { id: "carro", label: "Reservas · Transporte (Aluguel de carro)", group: "Reservas", icon: Car, defaultTimeline: false, reservationKind: "carro" },
-  { id: "restaurante", label: "Reservas · Restaurante", group: "Reservas", icon: Utensils, defaultTimeline: true, reservationKind: "restaurante" },
-  { id: "ingresso", label: "Reservas · Ingresso / Atração", group: "Reservas", icon: Ticket, defaultTimeline: true, reservationKind: "ingresso" },
-  { id: "gasto", label: "Financeiro · Gasto", group: "Financeiro", icon: WalletCards, defaultTimeline: false },
-  { id: "checklist", label: "Preparação · Checklist e malas", group: "Preparação", icon: CheckSquare, defaultTimeline: false },
-  { id: "documento", label: "Preparação · Documento", group: "Preparação", icon: FileText, defaultTimeline: false },
-  { id: "seguro", label: "Preparação · Seguro-viagem", group: "Preparação", icon: Shield, defaultTimeline: false, reservationKind: "seguro" },
-  { id: "emergencia", label: "Mais · Contato de emergência", group: "Mais", icon: PhoneCall, defaultTimeline: false },
+  { id: "atividade", shortLabel: "Passeio", icon: Compass, defaultTimeline: true },
+  { id: "hospedagem", shortLabel: "Hospedagem", icon: Bed, defaultTimeline: false, reservationKind: "hospedagem" },
+  { id: "voo", shortLabel: "Voo", icon: Plane, defaultTimeline: true, reservationKind: "voo" },
+  { id: "onibus", shortLabel: "Ônibus / Trem", icon: Bus, defaultTimeline: true, reservationKind: "onibus" },
+  { id: "carro", shortLabel: "Carro", icon: Car, defaultTimeline: false, reservationKind: "carro" },
+  { id: "restaurante", shortLabel: "Restaurante", icon: Utensils, defaultTimeline: true, reservationKind: "restaurante" },
+  { id: "ingresso", shortLabel: "Ingresso", icon: Ticket, defaultTimeline: true, reservationKind: "ingresso" },
+  { id: "gasto", shortLabel: "Gasto", icon: WalletCards, defaultTimeline: false },
+  { id: "checklist", shortLabel: "Checklist", icon: CheckSquare, defaultTimeline: false },
+  { id: "documento", shortLabel: "Documento", icon: FileText, defaultTimeline: false },
+  { id: "seguro", shortLabel: "Seguro", icon: Shield, defaultTimeline: false, reservationKind: "seguro" },
+  { id: "emergencia", shortLabel: "Emergência", icon: PhoneCall, defaultTimeline: false },
 ];
 
 type Props = {
@@ -104,8 +93,9 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
   const qc = useQueryClient();
   const days = tripDays(tripStart, tripEnd);
 
-  const [comboOpen, setComboOpen] = useState(false);
+  const [step, setStep] = useState<"pick" | "form">("pick");
   const [selectedId, setSelectedId] = useState<AddItemOptionId>("atividade");
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
   const [addToTimeline, setAddToTimeline] = useState(true);
   const [timelineDay, setTimelineDay] = useState<string>(days[0] ?? "__undated__");
   const [saving, setSaving] = useState(false);
@@ -134,9 +124,10 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
   const CurrentIcon = currentOption.icon;
   const resFields = currentOption.reservationKind ? reservationFields(currentOption.reservationKind) : null;
 
-  function resetAll(nextId: AddItemOptionId = "atividade") {
+  function resetFormState(nextId: AddItemOptionId = "atividade") {
     const opt = ADD_ITEM_OPTIONS.find((o) => o.id === nextId) ?? ADD_ITEM_OPTIONS[0]!;
     setSelectedId(nextId);
+    setShowMoreDetails(false);
     setAddToTimeline(opt.defaultTimeline);
     setTimelineDay(days[0] ?? "__undated__");
     setActForm({ title: "", date: days[0] ?? "__undated__", time: "", location: "", cost: "", notes: "" });
@@ -149,18 +140,15 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     setEmgForm({ name: "", phone: "", notes: "" });
   }
 
-  function handleSelectOption(id: AddItemOptionId) {
-    const opt = ADD_ITEM_OPTIONS.find((o) => o.id === id) ?? ADD_ITEM_OPTIONS[0]!;
-    setSelectedId(id);
-    setAddToTimeline(opt.defaultTimeline);
-    setComboOpen(false);
+  function handlePickOption(id: AddItemOptionId) {
+    resetFormState(id);
+    setStep("form");
   }
 
   function handleOpenChange(next: boolean) {
-    if (!next) {
-      setComboOpen(false);
-    } else {
-      resetAll("atividade");
+    if (next) {
+      setStep("pick");
+      resetFormState("atividade");
     }
     onOpenChange(next);
   }
@@ -191,7 +179,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     try {
       if (selectedId === "atividade") {
         if (!actForm.title.trim()) {
-          toast.error("Informe o título da atividade.");
+          toast.error("Informe o título do passeio.");
           setSaving(false);
           return;
         }
@@ -213,7 +201,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         });
         if (error) throw error;
         qc.invalidateQueries({ queryKey: ["activities", tripId] });
-        toast.success(addToTimeline ? "Atividade adicionada à timeline!" : "Atividade salva fora da timeline!");
+        toast.success(addToTimeline ? "Passeio adicionado à timeline!" : "Passeio salvo fora da timeline!");
       } else if (currentOption.reservationKind) {
         if (!resForm.title.trim()) {
           toast.error("Informe o título da reserva.");
@@ -292,7 +280,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         toast.success(addToTimeline ? "Reserva salva e adicionada à timeline!" : "Reserva salva!");
       } else if (selectedId === "gasto") {
         if (!expForm.description.trim() || !expForm.amount) {
-          toast.error("Informe a descrição e o valor do gasto.");
+          toast.error("Informe a descrição e o valor.");
           setSaving(false);
           return;
         }
@@ -342,7 +330,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         toast.success(addToTimeline ? "Item salvo no checklist e na timeline!" : "Item adicionado ao checklist!");
       } else if (selectedId === "documento") {
         if (!docForm.file) {
-          toast.error("Selecione um arquivo para enviar.");
+          toast.error("Selecione um arquivo.");
           setSaving(false);
           return;
         }
@@ -361,7 +349,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         toast.success(addToTimeline ? "Documento guardado e adicionado à timeline!" : "Documento guardado!");
       } else if (selectedId === "emergencia") {
         if (!emgForm.name.trim() || !emgForm.phone.trim()) {
-          toast.error("Informe o nome e o telefone do contato.");
+          toast.error("Informe nome e telefone.");
           setSaving(false);
           return;
         }
@@ -381,7 +369,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
             `Tel: ${emgForm.phone.trim()}${emgForm.notes.trim() ? ` · ${emgForm.notes.trim()}` : ""}`,
           );
         }
-        toast.success(addToTimeline ? "Contato salvo e adicionado à timeline!" : "Contato de emergência adicionado!");
+        toast.success(addToTimeline ? "Contato salvo e adicionado à timeline!" : "Contato adicionado!");
       }
 
       onOpenChange(false);
@@ -392,463 +380,470 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     }
   }
 
+  const hasMoreDetails = selectedId !== "documento";
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[88dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
-        <DialogHeader>
-          <DialogTitle className="font-display text-xl sm:text-2xl">Adicionar à viagem</DialogTitle>
-          <DialogDescription>
-            Escolha o tipo de informação e defina se ela deve aparecer na timeline.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Combobox de Tipo */}
-          <div className="space-y-1.5">
-            <Label>O que deseja adicionar?</Label>
-            <Popover open={comboOpen} onOpenChange={setComboOpen}>
-              <PopoverTrigger asChild>
+      <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-md max-h-[88dvh] overflow-y-auto overflow-x-hidden p-5 sm:p-6">
+        {step === "pick" ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="font-display text-xl">O que deseja adicionar?</DialogTitle>
+            </DialogHeader>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+              {ADD_ITEM_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handlePickOption(opt.id)}
+                    className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border/70 bg-card p-3.5 text-center transition hover:border-primary/60 hover:bg-secondary/60 cursor-pointer"
+                  >
+                    <span className="flex size-10 items-center justify-center rounded-xl bg-secondary text-primary transition group-hover:bg-primary group-hover:text-primary-foreground">
+                      <Icon className="size-5" />
+                    </span>
+                    <span className="text-xs font-medium leading-tight text-foreground">{opt.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <>
+            <DialogHeader className="space-y-2">
+              <div className="flex items-center justify-between gap-2 pr-6">
                 <Button
                   type="button"
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={comboOpen}
-                  className="w-full justify-between font-normal"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setStep("pick")}
+                  className="-ml-2 h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
                 >
-                  <span className="flex items-center gap-2 truncate">
-                    <CurrentIcon className="size-4 shrink-0 text-primary" />
-                    <span className="truncate">{currentOption.label}</span>
-                  </span>
-                  <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+                  <ArrowLeft className="mr-1 size-3.5" />
+                  Trocar
                 </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-                <Command>
-                  <CommandInput placeholder="Buscar categoria ou tipo..." />
-                  <CommandList>
-                    <CommandEmpty>Nenhuma opção encontrada.</CommandEmpty>
-                    {["Roteiro", "Reservas", "Financeiro", "Preparação", "Mais"].map((group) => (
-                      <CommandGroup key={group} heading={group}>
-                        {ADD_ITEM_OPTIONS.filter((o) => o.group === group).map((opt) => {
-                          const Icon = opt.icon;
-                          const isSelected = opt.id === selectedId;
-                          return (
-                            <CommandItem
-                              key={opt.id}
-                              value={opt.label}
-                              onSelect={() => handleSelectOption(opt.id)}
-                            >
-                              <Icon className="mr-2 size-4 text-primary" />
-                              <span className="flex-1">{opt.label}</span>
-                              <Check className={cn("size-4", isSelected ? "opacity-100" : "opacity-0")} />
-                            </CommandItem>
-                          );
-                        })}
-                      </CommandGroup>
-                    ))}
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-          </div>
-
-          {/* Campos: Atividade */}
-          {selectedId === "atividade" && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="add-act-title">Título da atividade *</Label>
-                <Input
-                  id="add-act-title"
-                  required
-                  placeholder="Ex.: Passeio no Lago Negro"
-                  value={actForm.title}
-                  onChange={(e) => setActForm((p) => ({ ...p, title: e.target.value }))}
-                />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-xs font-medium text-primary">
+                  <CurrentIcon className="size-3.5" />
+                  {currentOption.shortLabel}
+                </span>
               </div>
-              {addToTimeline && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <DialogTitle className="font-display text-xl">
+                Novo {currentOption.shortLabel.toLowerCase()}
+              </DialogTitle>
+            </DialogHeader>
+
+            <form onSubmit={handleSubmit} className="space-y-4 pt-1">
+              {/* ATIVIDADE */}
+              {selectedId === "atividade" && (
+                <div className="space-y-3">
                   <div className="space-y-1.5">
-                    <Label>Dia da viagem</Label>
-                    <Select value={actForm.date} onValueChange={(v) => setActForm((p) => ({ ...p, date: v }))}>
+                    <Label htmlFor="add-act-title">Título *</Label>
+                    <Input
+                      id="add-act-title"
+                      autoFocus
+                      required
+                      placeholder="Ex.: Passeio no Lago Negro"
+                      value={actForm.title}
+                      onChange={(e) => setActForm((p) => ({ ...p, title: e.target.value }))}
+                    />
+                  </div>
+                  {addToTimeline && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label>Dia</Label>
+                        <Select value={actForm.date} onValueChange={(v) => setActForm((p) => ({ ...p, date: v }))}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__undated__">Sem data (Ideias)</SelectItem>
+                            {days.map((d, idx) => (
+                              <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-act-time">Horário</Label>
+                        <Input
+                          id="add-act-time"
+                          type="time"
+                          value={actForm.time}
+                          onChange={(e) => setActForm((p) => ({ ...p, time: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {showMoreDetails && (
+                    <div className="space-y-3 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="add-act-loc">Local</Label>
+                          <Input
+                            id="add-act-loc"
+                            placeholder="Ex.: Centro"
+                            value={actForm.location}
+                            onChange={(e) => setActForm((p) => ({ ...p, location: e.target.value }))}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="add-act-cost">Custo estimado (R$)</Label>
+                          <Input
+                            id="add-act-cost"
+                            type="number"
+                            step="0.01"
+                            placeholder="0,00"
+                            value={actForm.cost}
+                            onChange={(e) => setActForm((p) => ({ ...p, cost: e.target.value }))}
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-act-notes">Observações</Label>
+                        <Textarea
+                          id="add-act-notes"
+                          rows={2}
+                          placeholder="Dicas ou anotações..."
+                          value={actForm.notes}
+                          onChange={(e) => setActForm((p) => ({ ...p, notes: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* RESERVAS */}
+              {resFields && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="add-res-title">{resFields.title} *</Label>
+                    <Input
+                      id="add-res-title"
+                      autoFocus
+                      required
+                      placeholder={resFields.placeholder}
+                      value={resForm.title}
+                      onChange={(e) => setResForm((p) => ({ ...p, title: e.target.value }))}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="add-res-start">{resFields.start}</Label>
+                      <Input
+                        id="add-res-start"
+                        type="datetime-local"
+                        value={resForm.starts_at}
+                        onChange={(e) => setResForm((p) => ({ ...p, starts_at: e.target.value }))}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="add-res-cost">Valor (R$)</Label>
+                      <Input
+                        id="add-res-cost"
+                        type="number"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={resForm.cost}
+                        onChange={(e) => setResForm((p) => ({ ...p, cost: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  {showMoreDetails && (
+                    <div className="space-y-3 pt-1">
+                      {resFields.end && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="add-res-end">{resFields.end}</Label>
+                          <Input
+                            id="add-res-end"
+                            type="datetime-local"
+                            value={resForm.ends_at}
+                            onChange={(e) => setResForm((p) => ({ ...p, ends_at: e.target.value }))}
+                          />
+                        </div>
+                      )}
+                      {(resFields.provider || resFields.code) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {resFields.provider && (
+                            <div className="space-y-1.5">
+                              <Label htmlFor="add-res-provider">{resFields.provider}</Label>
+                              <Input
+                                id="add-res-provider"
+                                value={resForm.provider}
+                                onChange={(e) => setResForm((p) => ({ ...p, provider: e.target.value }))}
+                              />
+                            </div>
+                          )}
+                          {resFields.code && (
+                            <div className="space-y-1.5">
+                              <Label htmlFor="add-res-code">{resFields.code}</Label>
+                              <Input
+                                id="add-res-code"
+                                value={resForm.confirmation_code}
+                                onChange={(e) => setResForm((p) => ({ ...p, confirmation_code: e.target.value }))}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {resFields.address && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="add-res-addr">{resFields.address}</Label>
+                            <Input
+                              id="add-res-addr"
+                              value={resForm.address}
+                              onChange={(e) => setResForm((p) => ({ ...p, address: e.target.value }))}
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="add-res-maps">Link Maps</Label>
+                            <Input
+                              id="add-res-maps"
+                              placeholder="https://maps.google.com/..."
+                              value={resForm.maps_url}
+                              onChange={(e) => setResForm((p) => ({ ...p, maps_url: e.target.value }))}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-res-files">Anexo (voucher / bilhete)</Label>
+                        <Input
+                          id="add-res-files"
+                          type="file"
+                          multiple
+                          accept=".pdf,image/*"
+                          onChange={(e) => setResFiles(Array.from(e.target.files ?? []))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* GASTO */}
+              {selectedId === "gasto" && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="add-exp-desc">Descrição *</Label>
+                    <Input
+                      id="add-exp-desc"
+                      autoFocus
+                      required
+                      placeholder="Ex.: Jantar em família"
+                      value={expForm.description}
+                      onChange={(e) => setExpForm((p) => ({ ...p, description: e.target.value }))}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="add-exp-amount">Valor (R$) *</Label>
+                      <Input
+                        id="add-exp-amount"
+                        required
+                        type="number"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={expForm.amount}
+                        onChange={(e) => setExpForm((p) => ({ ...p, amount: e.target.value }))}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Categoria</Label>
+                      <Select value={expForm.category} onValueChange={(v) => setExpForm((p) => ({ ...p, category: v }))}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(EXPENSE_CATEGORIES).map(([k, v]) => (
+                            <SelectItem key={k} value={k}>{v}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  {showMoreDetails && (
+                    <div className="space-y-1.5 pt-1">
+                      <Label htmlFor="add-exp-paid">Pago por</Label>
+                      <Input
+                        id="add-exp-paid"
+                        placeholder="Ex.: Pai, Mãe..."
+                        value={expForm.paid_by}
+                        onChange={(e) => setExpForm((p) => ({ ...p, paid_by: e.target.value }))}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* CHECKLIST */}
+              {selectedId === "checklist" && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="add-chk-title">Item *</Label>
+                    <Input
+                      id="add-chk-title"
+                      autoFocus
+                      required
+                      placeholder="Ex.: Carregador portátil"
+                      value={chkForm.title}
+                      onChange={(e) => setChkForm((p) => ({ ...p, title: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Categoria</Label>
+                    <Select value={chkForm.kind} onValueChange={(v) => setChkForm((p) => ({ ...p, kind: v }))}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
-                        {days.map((d, idx) => (
-                          <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
+                        {CHECKLIST_CATEGORIES.map((c) => (
+                          <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {showMoreDetails && (
+                    <div className="space-y-1.5 pt-1">
+                      <Label htmlFor="add-chk-owner">Responsável</Label>
+                      <Input
+                        id="add-chk-owner"
+                        placeholder="Opcional"
+                        value={chkForm.owner_name}
+                        onChange={(e) => setChkForm((p) => ({ ...p, owner_name: e.target.value }))}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* DOCUMENTO */}
+              {selectedId === "documento" && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label>Tipo do documento</Label>
+                    <Select value={docForm.kind} onValueChange={(v) => setDocForm((p) => ({ ...p, kind: v }))}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(DOC_KINDS).map(([k, v]) => (
+                          <SelectItem key={k} value={k}>{v}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="add-act-time">Horário</Label>
+                    <Label htmlFor="add-doc-file">Arquivo (PDF ou imagem) *</Label>
                     <Input
-                      id="add-act-time"
-                      type="time"
-                      value={actForm.time}
-                      onChange={(e) => setActForm((p) => ({ ...p, time: e.target.value }))}
+                      id="add-doc-file"
+                      required
+                      type="file"
+                      accept=".pdf,image/*"
+                      onChange={(e) => setDocForm((p) => ({ ...p, file: e.target.files?.[0] ?? null }))}
                     />
                   </div>
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-act-loc">Local / Endereço</Label>
-                  <Input
-                    id="add-act-loc"
-                    placeholder="Ex.: Centro"
-                    value={actForm.location}
-                    onChange={(e) => setActForm((p) => ({ ...p, location: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-act-cost">Custo estimado (R$)</Label>
-                  <Input
-                    id="add-act-cost"
-                    type="number"
-                    step="0.01"
-                    placeholder="0,00"
-                    value={actForm.cost}
-                    onChange={(e) => setActForm((p) => ({ ...p, cost: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-act-notes">Observações</Label>
-                <Textarea
-                  id="add-act-notes"
-                  rows={2}
-                  placeholder="Detalhes, dicas, ingressos..."
-                  value={actForm.notes}
-                  onChange={(e) => setActForm((p) => ({ ...p, notes: e.target.value }))}
-                />
-              </div>
-            </div>
-          )}
 
-          {/* Campos: Reservas (Hospedagem, Transporte, Restaurante, Ingresso, Seguro) */}
-          {resFields && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="add-res-title">{resFields.title} *</Label>
-                <Input
-                  id="add-res-title"
-                  required
-                  placeholder={resFields.placeholder}
-                  value={resForm.title}
-                  onChange={(e) => setResForm((p) => ({ ...p, title: e.target.value }))}
-                />
-              </div>
-
-              {(resFields.provider || resFields.code) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {resFields.provider && (
+              {/* EMERGÊNCIA */}
+              {selectedId === "emergencia" && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="add-res-provider">{resFields.provider}</Label>
+                      <Label htmlFor="add-emg-name">Nome *</Label>
                       <Input
-                        id="add-res-provider"
-                        value={resForm.provider}
-                        onChange={(e) => setResForm((p) => ({ ...p, provider: e.target.value }))}
+                        id="add-emg-name"
+                        autoFocus
+                        required
+                        placeholder="Ex.: Hotel, SAMU"
+                        value={emgForm.name}
+                        onChange={(e) => setEmgForm((p) => ({ ...p, name: e.target.value }))}
                       />
                     </div>
-                  )}
-                  {resFields.code && (
                     <div className="space-y-1.5">
-                      <Label htmlFor="add-res-code">{resFields.code}</Label>
+                      <Label htmlFor="add-emg-phone">Telefone *</Label>
                       <Input
-                        id="add-res-code"
-                        value={resForm.confirmation_code}
-                        onChange={(e) => setResForm((p) => ({ ...p, confirmation_code: e.target.value }))}
+                        id="add-emg-phone"
+                        required
+                        type="tel"
+                        placeholder="+55 ..."
+                        value={emgForm.phone}
+                        onChange={(e) => setEmgForm((p) => ({ ...p, phone: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                  {showMoreDetails && (
+                    <div className="space-y-1.5 pt-1">
+                      <Label htmlFor="add-emg-notes">Observação</Label>
+                      <Input
+                        id="add-emg-notes"
+                        placeholder="Atendimento 24h, endereço..."
+                        value={emgForm.notes}
+                        onChange={(e) => setEmgForm((p) => ({ ...p, notes: e.target.value }))}
                       />
                     </div>
                   )}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-res-start">{resFields.start}</Label>
-                  <Input
-                    id="add-res-start"
-                    type="datetime-local"
-                    value={resForm.starts_at}
-                    onChange={(e) => setResForm((p) => ({ ...p, starts_at: e.target.value }))}
+              {/* Toggle discreto "+ Mais detalhes" */}
+              {hasMoreDetails && (
+                <button
+                  type="button"
+                  onClick={() => setShowMoreDetails((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                >
+                  {showMoreDetails ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                  {showMoreDetails ? "Menos detalhes" : "Mais detalhes (opcional)"}
+                </button>
+              )}
+
+              {/* Linha única: Vai para a timeline? */}
+              <div className="space-y-2 border-t border-border/60 pt-3">
+                <div className="flex items-center justify-between gap-3">
+                  <Label htmlFor="add-to-timeline" className="text-sm font-medium cursor-pointer">
+                    Vai para a timeline?
+                  </Label>
+                  <Switch
+                    id="add-to-timeline"
+                    checked={addToTimeline}
+                    onCheckedChange={setAddToTimeline}
                   />
                 </div>
-                {resFields.end && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="add-res-end">{resFields.end}</Label>
-                    <Input
-                      id="add-res-end"
-                      type="datetime-local"
-                      value={resForm.ends_at}
-                      onChange={(e) => setResForm((p) => ({ ...p, ends_at: e.target.value }))}
-                    />
-                  </div>
+
+                {addToTimeline && resFields && days.length > 0 && (
+                  <Select value={resTimelineDay} onValueChange={setResTimelineDay}>
+                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__from_start__">Usar data de {resFields.start.toLowerCase()}</SelectItem>
+                      {days.map((d, idx) => (
+                        <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
+                      ))}
+                      <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+
+                {addToTimeline && ["gasto", "checklist", "documento", "emergencia"].includes(selectedId) && (
+                  <Select value={timelineDay} onValueChange={setTimelineDay}>
+                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {days.map((d, idx) => (
+                        <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
+                      ))}
+                      <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
+                    </SelectContent>
+                  </Select>
                 )}
               </div>
 
-              {resFields.address && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="add-res-addr">{resFields.address}</Label>
-                    <Input
-                      id="add-res-addr"
-                      value={resForm.address}
-                      onChange={(e) => setResForm((p) => ({ ...p, address: e.target.value }))}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="add-res-maps">Link Google Maps</Label>
-                    <Input
-                      id="add-res-maps"
-                      placeholder="https://maps.google.com/..."
-                      value={resForm.maps_url}
-                      onChange={(e) => setResForm((p) => ({ ...p, maps_url: e.target.value }))}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-res-cost">Valor (R$)</Label>
-                  <Input
-                    id="add-res-cost"
-                    type="number"
-                    step="0.01"
-                    placeholder="0,00"
-                    value={resForm.cost}
-                    onChange={(e) => setResForm((p) => ({ ...p, cost: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-res-files">Anexo (voucher / bilhete)</Label>
-                  <Input
-                    id="add-res-files"
-                    type="file"
-                    multiple
-                    accept=".pdf,image/*"
-                    onChange={(e) => setResFiles(Array.from(e.target.files ?? []))}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Campos: Gasto */}
-          {selectedId === "gasto" && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="add-exp-desc">Descrição *</Label>
-                <Input
-                  id="add-exp-desc"
-                  required
-                  placeholder="Ex.: Jantar em família"
-                  value={expForm.description}
-                  onChange={(e) => setExpForm((p) => ({ ...p, description: e.target.value }))}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>Categoria</Label>
-                  <Select value={expForm.category} onValueChange={(v) => setExpForm((p) => ({ ...p, category: v }))}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {Object.entries(EXPENSE_CATEGORIES).map(([k, v]) => (
-                        <SelectItem key={k} value={k}>{v}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-exp-amount">Valor (R$) *</Label>
-                  <Input
-                    id="add-exp-amount"
-                    required
-                    type="number"
-                    step="0.01"
-                    placeholder="0,00"
-                    value={expForm.amount}
-                    onChange={(e) => setExpForm((p) => ({ ...p, amount: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-exp-paid">Pago por (opcional)</Label>
-                <Input
-                  id="add-exp-paid"
-                  placeholder="Ex.: Pai, Mãe..."
-                  value={expForm.paid_by}
-                  onChange={(e) => setExpForm((p) => ({ ...p, paid_by: e.target.value }))}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Campos: Checklist */}
-          {selectedId === "checklist" && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label>Categoria</Label>
-                <Select value={chkForm.kind} onValueChange={(v) => setChkForm((p) => ({ ...p, kind: v }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {CHECKLIST_CATEGORIES.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-chk-title">Item *</Label>
-                  <Input
-                    id="add-chk-title"
-                    required
-                    placeholder="Ex.: Carregador portátil"
-                    value={chkForm.title}
-                    onChange={(e) => setChkForm((p) => ({ ...p, title: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-chk-owner">Responsável</Label>
-                  <Input
-                    id="add-chk-owner"
-                    placeholder="Opcional"
-                    value={chkForm.owner_name}
-                    onChange={(e) => setChkForm((p) => ({ ...p, owner_name: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Campos: Documento */}
-          {selectedId === "documento" && (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label>Tipo do documento</Label>
-                <Select value={docForm.kind} onValueChange={(v) => setDocForm((p) => ({ ...p, kind: v }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(DOC_KINDS).map(([k, v]) => (
-                      <SelectItem key={k} value={k}>{v}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-doc-file">Arquivo (PDF ou imagem) *</Label>
-                <Input
-                  id="add-doc-file"
-                  required
-                  type="file"
-                  accept=".pdf,image/*"
-                  onChange={(e) => setDocForm((p) => ({ ...p, file: e.target.files?.[0] ?? null }))}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Campos: Emergência */}
-          {selectedId === "emergencia" && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-emg-name">Nome *</Label>
-                  <Input
-                    id="add-emg-name"
-                    required
-                    placeholder="Ex.: Hotel, Consulado, SAMU"
-                    value={emgForm.name}
-                    onChange={(e) => setEmgForm((p) => ({ ...p, name: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="add-emg-phone">Telefone *</Label>
-                  <Input
-                    id="add-emg-phone"
-                    required
-                    type="tel"
-                    placeholder="+55 ..."
-                    value={emgForm.phone}
-                    onChange={(e) => setEmgForm((p) => ({ ...p, phone: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="add-emg-notes">Observação</Label>
-                <Input
-                  id="add-emg-notes"
-                  placeholder="Atendimento 24h, endereço..."
-                  value={emgForm.notes}
-                  onChange={(e) => setEmgForm((p) => ({ ...p, notes: e.target.value }))}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Pergunta obrigatória: Vai para a timeline? */}
-          <div className="rounded-xl border border-border/70 bg-secondary/40 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <Label htmlFor="add-to-timeline" className="text-sm font-medium cursor-pointer">
-                  Vai para a timeline?
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  {addToTimeline
-                    ? "Será exibido na linha do tempo cronológica da viagem."
-                    : "Ficará salvo apenas na seção correspondente abaixo da timeline."}
-                </p>
-              </div>
-              <Switch
-                id="add-to-timeline"
-                checked={addToTimeline}
-                onCheckedChange={setAddToTimeline}
-              />
-            </div>
-
-            {addToTimeline && resFields && days.length > 0 && (
-              <div className="space-y-1 pt-1">
-                <Label className="text-xs">Dia na timeline</Label>
-                <Select value={resTimelineDay} onValueChange={setResTimelineDay}>
-                  <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__from_start__">Usar data de {resFields.start.toLowerCase()}</SelectItem>
-                    {days.map((d, idx) => (
-                      <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
-                    ))}
-                    <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {addToTimeline && ["gasto", "checklist", "documento", "emergencia"].includes(selectedId) && (
-              <div className="space-y-1 pt-1">
-                <Label className="text-xs">Dia na timeline</Label>
-                <Select value={timelineDay} onValueChange={setTimelineDay}>
-                  <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {days.map((d, idx) => (
-                      <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
-                    ))}
-                    <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
-              Cancelar
-            </Button>
-            <Button type="submit" className="rounded-full" disabled={saving}>
-              {saving ? "Salvando…" : "Salvar"}
-            </Button>
-          </DialogFooter>
-        </form>
+              <DialogFooter className="gap-2 pt-1">
+                <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>
+                  Cancelar
+                </Button>
+                <Button type="submit" className="rounded-full" disabled={saving}>
+                  {saving ? "Salvando…" : "Salvar"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

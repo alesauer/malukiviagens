@@ -72,12 +72,15 @@ function GeralPage() {
   }, [search.tab]);
 
   // Estados de IA
+  const [geminiKey, setGeminiKey] = useState("");
   const [deepseekKey, setDeepseekKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [aiProvider, setAiProvider] = useState("deepseek");
+  const [showGemini, setShowGemini] = useState(false);
   const [showDeepseek, setShowDeepseek] = useState(false);
   const [showOpenai, setShowOpenai] = useState(false);
   const [savingAi, setSavingAi] = useState(false);
+  const [testingGemini, setTestingGemini] = useState(false);
   const [testingDeepseek, setTestingDeepseek] = useState(false);
   const [testingOpenai, setTestingOpenai] = useState(false);
 
@@ -97,6 +100,8 @@ function GeralPage() {
   // Carrega chaves salvas da família quando os dados estiverem disponíveis
   useEffect(() => {
     if (family) {
+      const notif = (family.notification_settings as Record<string, unknown> | null) ?? {};
+      setGeminiKey(typeof notif["gemini_api_key"] === "string" ? notif["gemini_api_key"] : "");
       setDeepseekKey(family.deepseek_api_key || "");
       setOpenaiKey(family.openai_api_key || "");
       setAiProvider(family.ai_provider || "deepseek");
@@ -118,12 +123,15 @@ function GeralPage() {
     if (!family) return;
     setSavingAi(true);
     try {
+      const existingNotif = (family.notification_settings as Record<string, unknown> | null) ?? {};
+      const nextNotif = { ...existingNotif, gemini_api_key: geminiKey.trim() || null };
       const { error } = await supabase
         .from("families")
         .update({
           deepseek_api_key: deepseekKey.trim() || null,
           openai_api_key: openaiKey.trim() || null,
           ai_provider: aiProvider,
+          notification_settings: nextNotif as never,
         })
         .eq("id", family.id);
 
@@ -142,14 +150,21 @@ function GeralPage() {
     }
   }
 
-  async function handleTestAiKey(provider: "deepseek" | "openai") {
-    const key = provider === "deepseek" ? deepseekKey.trim() : openaiKey.trim();
+  async function handleTestAiKey(provider: "deepseek" | "openai" | "gemini") {
+    const key =
+      provider === "gemini"
+        ? geminiKey.trim()
+        : provider === "deepseek"
+          ? deepseekKey.trim()
+          : openaiKey.trim();
+    const label = provider === "gemini" ? "Google Gemini" : provider === "deepseek" ? "DeepSeek" : "OpenAI";
     if (!key) {
-      toast.error(`Informe a chave da ${provider === "deepseek" ? "DeepSeek" : "OpenAI"} antes de testar.`);
+      toast.error(`Informe a chave da ${label} antes de testar.`);
       return;
     }
 
-    const setTesting = provider === "deepseek" ? setTestingDeepseek : setTestingOpenai;
+    const setTesting =
+      provider === "gemini" ? setTestingGemini : provider === "deepseek" ? setTestingDeepseek : setTestingOpenai;
     setTesting(true);
 
     try {
@@ -345,8 +360,11 @@ function GeralPage() {
                       <SelectValue placeholder="Selecione o provedor" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="gemini">
+                        Google Gemini (Gratuito — Lê PDFs com imagens e fotos na nuvem)
+                      </SelectItem>
                       <SelectItem value="deepseek">
-                        DeepSeek (Recomendado — Excelente custo-benefício e respostas rápidas)
+                        DeepSeek (Excelente custo-benefício para texto e roteiros)
                       </SelectItem>
                       <SelectItem value="openai">
                         OpenAI (GPT-4o Mini — Alta qualidade e precisão)
@@ -355,6 +373,70 @@ function GeralPage() {
                   </Select>
                   <p className="text-xs text-muted-foreground">
                     O provedor selecionado será usado prioritariamente nas conversas do assistente e roteiros automáticos.
+                  </p>
+                </div>
+
+                {/* Google Gemini API Key (Gratuito) */}
+                <div className="space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Label htmlFor="gemini-key" className="text-base font-semibold">
+                        Chave de API Google Gemini (Gratuito)
+                      </Label>
+                      {geminiKey.trim() ? (
+                        <Badge variant="outline" className="gap-1 border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="size-3" /> Configurada
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="gap-1 border-muted text-muted-foreground">
+                          <AlertCircle className="size-3" /> Não configurada
+                        </Badge>
+                      )}
+                    </div>
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                    >
+                      Obter chave gratuita no Google AI Studio <ExternalLink className="size-3" />
+                    </a>
+                  </div>
+
+                  <div className="relative">
+                    <Input
+                      id="gemini-key"
+                      type={showGemini ? "text" : "password"}
+                      placeholder="AIza..."
+                      value={geminiKey}
+                      onChange={(e) => setGeminiKey(e.target.value)}
+                      className="h-11 pr-24 rounded-xl font-mono text-sm"
+                    />
+                    <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 text-muted-foreground hover:text-foreground"
+                        onClick={() => setShowGemini(!showGemini)}
+                        title={showGemini ? "Ocultar chave" : "Mostrar chave"}
+                      >
+                        {showGemini ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-8 rounded-lg text-xs"
+                        disabled={testingGemini || !geminiKey.trim()}
+                        onClick={() => handleTestAiKey("gemini")}
+                      >
+                        {testingGemini ? <Loader2 className="size-3.5 animate-spin" /> : "Testar"}
+                      </Button>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Modelo utilizado: <code>gemini-2.5-flash</code> (tier gratuito sem cartão; lê PDFs com imagens e fotos direto na nuvem).
                   </p>
                 </div>
 

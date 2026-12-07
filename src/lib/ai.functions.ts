@@ -9,15 +9,68 @@ const Input = z.object({
 });
 
 const TestInput = z.object({
-  provider: z.enum(["deepseek", "openai"]),
+  provider: z.enum(["deepseek", "openai", "gemini"]),
   apiKey: z.string().min(10).max(300),
 });
+
+const GEMINI_MODEL = "gemini-2.5-flash";
+
+async function callGeminiGenerateContent(params: {
+  apiKey: string;
+  systemInstruction?: string;
+  parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+}): Promise<{ ok: true; text: string } | { ok: false; status: number; message: string }> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...(params.systemInstruction
+        ? { systemInstruction: { parts: [{ text: params.systemInstruction }] } }
+        : {}),
+      contents: [{ role: "user", parts: params.parts }],
+      generationConfig: {
+        maxOutputTokens: params.maxOutputTokens ?? 800,
+      },
+    }),
+    signal: AbortSignal.timeout(params.timeoutMs ?? 30000),
+  });
+
+  if (!res.ok) {
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      return { ok: false, status: res.status, message: `Chave Gemini inválida ou sem permissão (código ${res.status}).` };
+    }
+    if (res.status === 429) {
+      return { ok: false, status: res.status, message: "Limite gratuito do Gemini atingido no momento (código 429). Tente novamente em instantes." };
+    }
+    return { ok: false, status: res.status, message: `Erro ao conectar com Google Gemini (status ${res.status}).` };
+  }
+
+  const json = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim() || "";
+  return { ok: true, text };
+}
 
 export const testAiConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => TestInput.parse(d))
   .handler(async ({ data }) => {
     try {
+      if (data.provider === "gemini") {
+        const g = await callGeminiGenerateContent({
+          apiKey: data.apiKey,
+          parts: [{ text: "Responda apenas: ok" }],
+          maxOutputTokens: 10,
+          timeoutMs: 15000,
+        });
+        if (!g.ok) return { ok: false, message: g.message };
+        return { ok: true, message: "Conexão com Google Gemini testada com sucesso!" };
+      }
+
       const endpoint = data.provider === "deepseek"
         ? "https://api.deepseek.com/chat/completions"
         : "https://api.openai.com/v1/chat/completions";
@@ -55,38 +108,59 @@ type FamilyAiRow = {
   deepseek_api_key?: string | null;
   openai_api_key?: string | null;
   ai_provider?: string | null;
+  notification_settings?: { gemini_api_key?: string | null } | null;
 };
 
 function resolveAiConfigFromFamilyRow(familyAi: FamilyAiRow | null) {
   const preferredProvider = familyAi?.ai_provider || "deepseek";
   const familyDeepseek = familyAi?.deepseek_api_key?.trim() || undefined;
   const familyOpenai = familyAi?.openai_api_key?.trim() || undefined;
+  const familyGemini =
+    typeof familyAi?.notification_settings?.gemini_api_key === "string"
+      ? familyAi.notification_settings.gemini_api_key.trim() || undefined
+      : undefined;
   const envDeepseek = process.env["DEEPSEEK_API_KEY"]?.trim() || undefined;
   const envOpenai = process.env["OPENAI_API_KEY"]?.trim() || undefined;
+  const envGemini = process.env["GEMINI_API_KEY"]?.trim() || undefined;
   const gatewayKey = process.env["LOVABLE_API_KEY"]?.trim() || undefined;
   const connectionKey = process.env["UDC_DEEPSEEK_API_KEY"]?.trim() || undefined;
 
+  const geminiKey = familyGemini || envGemini;
   let activeKey: string | undefined;
-  let activeProvider: "deepseek" | "openai" = "deepseek";
+  let activeProvider: "deepseek" | "openai" | "gemini" = "deepseek";
 
-  if (preferredProvider === "openai" && (familyOpenai || envOpenai)) {
+  if (preferredProvider === "gemini" && geminiKey) {
+    activeKey = geminiKey;
+    activeProvider = "gemini";
+  } else if (preferredProvider === "openai" && (familyOpenai || envOpenai)) {
     activeKey = familyOpenai || envOpenai;
     activeProvider = "openai";
   } else if (familyDeepseek || envDeepseek) {
     activeKey = familyDeepseek || envDeepseek;
     activeProvider = "deepseek";
+  } else if (geminiKey) {
+    activeKey = geminiKey;
+    activeProvider = "gemini";
   } else if (familyOpenai || envOpenai) {
     activeKey = familyOpenai || envOpenai;
     activeProvider = "openai";
   }
 
-  return { activeKey, activeProvider, gatewayKey, connectionKey };
+  return { activeKey, activeProvider, geminiKey, gatewayKey, connectionKey };
 }
 
 function buildAiRequestTarget(cfg: ReturnType<typeof resolveAiConfigFromFamilyRow>) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
 
   if (cfg.activeKey) {
+    if (cfg.activeProvider === "gemini") {
+      headers["Authorization"] = `Bearer ${cfg.activeKey}`;
+      return {
+        endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        model: GEMINI_MODEL,
+        headers,
+      };
+    }
     if (cfg.activeProvider === "openai") {
       headers["Authorization"] = `Bearer ${cfg.activeKey}`;
       return { endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini", headers };
@@ -109,7 +183,7 @@ async function getActiveAiConfig(context: { userId: string; supabase: any }) {
   try {
     const { data: mems } = await context.supabase
       .from("family_members")
-      .select("family_id, families(deepseek_api_key, openai_api_key, ai_provider)")
+      .select("family_id, families(deepseek_api_key, openai_api_key, ai_provider, notification_settings)")
       .eq("user_id", context.userId)
       .order("joined_at", { ascending: false })
       .limit(1);
@@ -336,6 +410,12 @@ const ExtractReservationInput = z.object({
   fileName: z.string().min(1).max(200),
   text: z.string().max(25000).optional(),
   imageDataUrl: z.string().max(8_000_000).optional(),
+  inlineData: z
+    .object({
+      mimeType: z.string().min(1).max(100),
+      data: z.string().min(1).max(14_000_000),
+    })
+    .optional(),
   tripYear: z.string().max(10).optional(),
 });
 
@@ -403,19 +483,12 @@ export const extractReservationFromDocument = createServerFn({ method: "POST" })
     }
 
     const hasText = Boolean(data.text?.trim());
+    const hasInline = Boolean(data.inlineData?.data);
     const hasImage = Boolean(data.imageDataUrl?.trim());
-    if (!hasText && !hasImage) {
+    if (!hasText && !hasInline && !hasImage) {
       return {
         ok: false as const,
         message: "Não foi possível extrair conteúdo legível deste arquivo.",
-      };
-    }
-
-    const { endpoint, model, headers } = buildAiRequestTarget(cfg);
-    if (!hasText && hasImage && !(cfg.activeKey && cfg.activeProvider === "openai")) {
-      return {
-        ok: false as const,
-        message: "Leitura direta de imagens/prints requer OpenAI configurada em Outros > Geral > IA. Para DeepSeek, envie o PDF original com texto selecionável.",
       };
     }
 
@@ -427,14 +500,42 @@ export const extractReservationFromDocument = createServerFn({ method: "POST" })
       `Extraia os dados do documento "${data.fileName}". ${yearHint}\n` +
       `Retorne EXATAMENTE este JSON:\n${spec.jsonShape}`;
 
-    const userContent = hasText
-      ? `${userInstructions}\n\nTexto extraído do documento:\n${data.text!.slice(0, 18000)}`
-      : [
-          { type: "text", text: userInstructions },
-          { type: "image_url", image_url: { url: data.imageDataUrl! } },
-        ];
-
     try {
+      // Caminho principal para PDFs (com ou sem imagens) e fotos: Google Gemini na nuvem (gratuito)
+      if (cfg.geminiKey && hasInline) {
+        const g = await callGeminiGenerateContent({
+          apiKey: cfg.geminiKey,
+          systemInstruction: systemPrompt,
+          parts: [
+            { text: userInstructions },
+            { inlineData: { mimeType: data.inlineData!.mimeType, data: data.inlineData!.data } },
+          ],
+          maxOutputTokens: 600,
+          timeoutMs: 35000,
+        });
+        if (!g.ok) {
+          return { ok: false as const, message: g.message };
+        }
+        const extracted = parseReservationExtractionJson(g.text);
+        if (!extracted) {
+          return {
+            ok: false as const,
+            message: "O Gemini não conseguiu identificar os dados neste documento.",
+          };
+        }
+        return { ok: true as const, data: extracted };
+      }
+
+      if (!hasText) {
+        return {
+          ok: false as const,
+          message: "Para ler imagens e PDFs escaneados/com imagens na nuvem, configure sua chave gratuita do Google Gemini em Outros > Geral > IA.",
+        };
+      }
+
+      const { endpoint, model, headers } = buildAiRequestTarget(cfg);
+      const userContent = `${userInstructions}\n\nTexto extraído do documento:\n${data.text!.slice(0, 18000)}`;
+
       const response = await fetch(endpoint, {
         method: "POST",
         headers,
@@ -526,7 +627,7 @@ export async function generateReminderDestinationTip(params: {
   try {
     const { data: fam } = await params.db
       .from("families")
-      .select("deepseek_api_key, openai_api_key, ai_provider")
+      .select("deepseek_api_key, openai_api_key, ai_provider, notification_settings")
       .eq("id", params.familyId)
       .maybeSingle();
 

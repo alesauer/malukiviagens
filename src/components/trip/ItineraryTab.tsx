@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { itineraryReservations } from "@/lib/reservation-fields";
+import { HIDDEN_FROM_ITINERARY_TAG, itineraryReservations } from "@/lib/reservation-fields";
 import { SuggestItineraryModal } from "@/components/trip/SuggestItineraryModal";
 
 type Props = {
@@ -134,13 +134,14 @@ export function ItineraryTab({
   }
 
   const days = tripDays(start, end);
+  const timelineActivities = data.filter((a) => !a.notes?.includes(HIDDEN_FROM_ITINERARY_TAG));
   const localDay = (iso: string) => {
     const d = new Date(iso);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
   const localTime = (iso: string | null) =>
     iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
-  const undated = data.filter((a) => !a.date || !days.includes(a.date));
+  const undated = timelineActivities.filter((a) => !a.date || !days.includes(a.date));
 
   return (
     <div className="space-y-6">
@@ -151,8 +152,8 @@ export function ItineraryTab({
             Roteiro da Viagem
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            {days.length} {days.length === 1 ? "dia planejado" : "dias planejados"} · {data.length}{" "}
-            {data.length === 1 ? "atividade no total" : "atividades no total"}
+            {days.length} {days.length === 1 ? "dia planejado" : "dias planejados"} · {timelineActivities.length}{" "}
+            {timelineActivities.length === 1 ? "atividade na timeline" : "atividades na timeline"}
           </p>
         </div>
 
@@ -181,7 +182,7 @@ export function ItineraryTab({
         }}
       />
       {days.map((day, i) => {
-        const items = data.filter((a) => a.date === day).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99"));
+        const items = timelineActivities.filter((a) => a.date === day).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99"));
         return (
           <section key={day} className="rounded-2xl border bg-card p-5 shadow-soft">
             <header className="mb-3 flex items-baseline gap-3">

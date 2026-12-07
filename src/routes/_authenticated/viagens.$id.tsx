@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Camera, Check, Images, ImagePlus, Loader2, MapPin, Pencil, RefreshCw, Sparkles, Trash2, MessageSquare } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarCheck, Camera, Check, Images, ImagePlus, Loader2, MapPin, Pencil, Plus, RefreshCw, Sparkles, Trash2, MessageSquare, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,8 +22,9 @@ import { useFamily } from "@/lib/family";
 import { useTripCover } from "@/lib/album-cover";
 import { useTripRows } from "@/lib/trip-data";
 import { CATEGORIES, brl, daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { TripNavigation } from "@/components/trip/TripNavigation";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
+import { AddTripItemDialog } from "@/components/trip/AddTripItemDialog";
 import { isValidTripTab, type TripTabId } from "@/lib/trip-navigation";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -65,7 +66,26 @@ export const Route = createFileRoute("/_authenticated/viagens/$id")({
 function TripPage() {
   const { id } = Route.useParams();
   const { tab: searchTab } = Route.useSearch();
-  const activeTab: TripTabId = searchTab ?? "roteiro";
+  const initialSection =
+    searchTab && ["hospedagem", "transporte", "restaurante", "ingresso"].includes(searchTab)
+      ? "reservas"
+      : searchTab === "gastos"
+        ? "financeiro"
+        : searchTab && ["checklist", "documentos", "seguro", "emergencia"].includes(searchTab)
+          ? "preparacao"
+          : null;
+  const [openSections, setOpenSections] = useState<string[]>(initialSection ? [initialSection] : []);
+  const [resSubTab, setResSubTab] = useState<"hospedagem" | "transporte" | "restaurante" | "ingresso">(
+    searchTab && ["hospedagem", "transporte", "restaurante", "ingresso"].includes(searchTab)
+      ? (searchTab as "hospedagem" | "transporte" | "restaurante" | "ingresso")
+      : "hospedagem",
+  );
+  const [prepSubTab, setPrepSubTab] = useState<"checklist" | "documentos" | "seguro" | "emergencia">(
+    searchTab && ["checklist", "documentos", "seguro", "emergencia"].includes(searchTab)
+      ? (searchTab as "checklist" | "documentos" | "seguro" | "emergencia")
+      : "checklist",
+  );
+  const [addOpen, setAddOpen] = useState(false);
   const { data: family } = useFamily();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -139,6 +159,8 @@ function TripPage() {
   const { data: checklist = [] } = useTripRows("checklist_items", id);
   const { data: expenses = [] } = useTripRows("expenses", id);
   const { data: reservations = [] } = useTripRows("reservations", id);
+  const { data: documents = [] } = useTripRows("documents", id);
+  const { data: emergencyContacts = [] } = useTripRows("emergency_contacts", id);
 
   const currentCover = useTripCover(trip?.cover_path);
   const coverPreview = useMemo(() => (coverFile ? URL.createObjectURL(coverFile) : null), [coverFile]);
@@ -672,79 +694,179 @@ function TripPage() {
         </DialogContent>
       </Dialog>
 
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => {
-          if (!isValidTripTab(value)) return;
-          navigate({
-            to: "/viagens/$id",
-            params: { id },
-            search: value === "roteiro" ? {} : { tab: value },
-            replace: true,
-          });
-        }}
-        className="w-full"
-      >
-        <TripNavigation
-          activeTab={activeTab}
-          onSelectTab={(tab) => {
-            navigate({
-              to: "/viagens/$id",
-              params: { id },
-              search: tab === "roteiro" ? {} : { tab },
-              replace: true,
-            });
-          }}
-          counts={{
-            hospedagem: reservations.filter((r) => r.kind === "hospedagem").length,
-            transporte: reservations.filter((r) => TRANSPORT_KINDS.includes(r.kind as ReservationKind)).length,
-            restaurante: reservations.filter((r) => r.kind === "restaurante").length,
-            ingresso: reservations.filter((r) => r.kind === "ingresso").length,
-            seguro: reservations.filter((r) => r.kind === "seguro").length,
-            checklist: checklist.filter((c) => !c.done).length,
-          }}
-        />
-        <div className="mt-4 md:mt-6">
-          <TabsContent value="roteiro">
-            <ItineraryTab
-              tripId={id}
-              familyId={fid}
-              start={trip.start_date}
-              end={trip.end_date}
-              tripTitle={trip.title}
-              destination={trip.main_destination}
-              category={trip.category}
-            />
-          </TabsContent>
-          <TabsContent value="hospedagem">
-            <ReservationsTab tripId={id} familyId={fid} kind="hospedagem" tripStart={trip.start_date} tripEnd={trip.end_date} />
-          </TabsContent>
-          <TabsContent value="transporte">
-            <ReservationsTab
-              tripId={id}
-              familyId={fid}
-              kinds={TRANSPORT_KINDS}
-              sectionLabel="Transporte"
-              addLabel="Novo transporte"
-              tripStart={trip.start_date}
-              tripEnd={trip.end_date}
-            />
-          </TabsContent>
-          <TabsContent value="restaurante">
-            <ReservationsTab tripId={id} familyId={fid} kind="restaurante" tripStart={trip.start_date} tripEnd={trip.end_date} />
-          </TabsContent>
-          <TabsContent value="ingresso">
-            <ReservationsTab tripId={id} familyId={fid} kind="ingresso" tripStart={trip.start_date} tripEnd={trip.end_date} />
-          </TabsContent>
-          <TabsContent value="seguro">
-            <ReservationsTab tripId={id} familyId={fid} kind="seguro" tripStart={trip.start_date} tripEnd={trip.end_date} />
-          </TabsContent>
-          <TabsContent value="gastos"><ExpensesTab tripId={id} familyId={fid} budget={Number(trip.budget)} /></TabsContent>
-          <TabsContent value="checklist"><ChecklistTab tripId={id} familyId={fid} /></TabsContent>
-          <TabsContent value="documentos"><DocumentsTab tripId={id} familyId={fid} /></TabsContent>
-          <TabsContent value="emergencia"><EmergencyTab tripId={id} familyId={fid} /></TabsContent>
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-semibold font-display tracking-tight">Timeline da viagem</h2>
+            <p className="text-xs sm:text-sm text-muted-foreground">
+              Adicione passeios, reservas, gastos ou lembretes e escolha o que entra na timeline.
+            </p>
+          </div>
+          <Button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="rounded-full gap-1.5 shadow-soft"
+          >
+            <Plus className="size-4" />
+            Adicionar
+          </Button>
         </div>
-      </Tabs>
+
+        <ItineraryTab
+          tripId={id}
+          familyId={fid}
+          start={trip.start_date}
+          end={trip.end_date}
+          tripTitle={trip.title}
+          destination={trip.main_destination}
+          category={trip.category}
+        />
+      </section>
+
+      <section className="space-y-3" aria-label="Organização da viagem">
+        <h2 className="text-lg sm:text-xl font-semibold font-display tracking-tight">
+          Organização da viagem
+        </h2>
+        <Accordion
+          type="multiple"
+          value={openSections}
+          onValueChange={setOpenSections}
+          className="space-y-3"
+        >
+          <AccordionItem value="reservas" className="rounded-2xl border border-border/70 bg-card px-4 sm:px-5 shadow-soft">
+            <AccordionTrigger className="hover:no-underline py-4">
+              <div className="flex items-center gap-3">
+                <CalendarCheck className="size-5 text-primary shrink-0" />
+                <div className="text-left">
+                  <span className="font-semibold text-base">Reservas &amp; Logística</span>
+                  <p className="text-xs text-muted-foreground font-normal">Hospedagem, transporte, restaurantes e ingressos</p>
+                </div>
+                <Badge variant="secondary" className="ml-1 rounded-full">
+                  {reservations.filter((r) => r.kind !== "seguro").length}
+                </Badge>
+              </div>
+            </AccordionTrigger>
+            <AccordionContent className="pt-1 pb-5 space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "hospedagem", label: "Hospedagem", count: reservations.filter((r) => r.kind === "hospedagem").length },
+                    { id: "transporte", label: "Transporte", count: reservations.filter((r) => TRANSPORT_KINDS.includes(r.kind as ReservationKind)).length },
+                    { id: "restaurante", label: "Restaurantes", count: reservations.filter((r) => r.kind === "restaurante").length },
+                    { id: "ingresso", label: "Ingressos", count: reservations.filter((r) => r.kind === "ingresso").length },
+                  ] as const
+                ).map((item) => (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    size="sm"
+                    variant={resSubTab === item.id ? "default" : "outline"}
+                    className="rounded-full text-xs gap-1.5"
+                    onClick={() => setResSubTab(item.id)}
+                  >
+                    {item.label}
+                    {item.count > 0 && <span className="opacity-80">({item.count})</span>}
+                  </Button>
+                ))}
+              </div>
+
+              {resSubTab === "hospedagem" && (
+                <ReservationsTab tripId={id} familyId={fid} kind="hospedagem" tripStart={trip.start_date} tripEnd={trip.end_date} />
+              )}
+              {resSubTab === "transporte" && (
+                <ReservationsTab
+                  tripId={id}
+                  familyId={fid}
+                  kinds={TRANSPORT_KINDS}
+                  sectionLabel="Transporte"
+                  addLabel="Novo transporte"
+                  tripStart={trip.start_date}
+                  tripEnd={trip.end_date}
+                />
+              )}
+              {resSubTab === "restaurante" && (
+                <ReservationsTab tripId={id} familyId={fid} kind="restaurante" tripStart={trip.start_date} tripEnd={trip.end_date} />
+              )}
+              {resSubTab === "ingresso" && (
+                <ReservationsTab tripId={id} familyId={fid} kind="ingresso" tripStart={trip.start_date} tripEnd={trip.end_date} />
+              )}
+            </AccordionContent>
+          </AccordionItem>
+
+          <AccordionItem value="financeiro" className="rounded-2xl border border-border/70 bg-card px-4 sm:px-5 shadow-soft">
+            <AccordionTrigger className="hover:no-underline py-4">
+              <div className="flex items-center gap-3">
+                <WalletCards className="size-5 text-primary shrink-0" />
+                <div className="text-left">
+                  <span className="font-semibold text-base">Financeiro</span>
+                  <p className="text-xs text-muted-foreground font-normal">Orçamento, gastos e resumo de custos</p>
+                </div>
+                <Badge variant="secondary" className="ml-1 rounded-full">
+                  {brl(spent)}
+                </Badge>
+              </div>
+            </AccordionTrigger>
+            <AccordionContent className="pt-1 pb-5">
+              <ExpensesTab tripId={id} familyId={fid} budget={Number(trip.budget)} />
+            </AccordionContent>
+          </AccordionItem>
+
+          <AccordionItem value="preparacao" className="rounded-2xl border border-border/70 bg-card px-4 sm:px-5 shadow-soft border-b">
+            <AccordionTrigger className="hover:no-underline py-4">
+              <div className="flex items-center gap-3">
+                <Briefcase className="size-5 text-primary shrink-0" />
+                <div className="text-left">
+                  <span className="font-semibold text-base">Preparação &amp; Apoio</span>
+                  <p className="text-xs text-muted-foreground font-normal">Checklist e malas, documentos, seguro-viagem e emergência</p>
+                </div>
+                <Badge variant="secondary" className="ml-1 rounded-full">
+                  {checklist.filter((c) => !c.done).length + documents.length + emergencyContacts.length}
+                </Badge>
+              </div>
+            </AccordionTrigger>
+            <AccordionContent className="pt-1 pb-5 space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "checklist", label: "Checklist e malas", count: checklist.filter((c) => !c.done).length },
+                    { id: "documentos", label: "Documentos", count: documents.length },
+                    { id: "seguro", label: "Seguro-viagem", count: reservations.filter((r) => r.kind === "seguro").length },
+                    { id: "emergencia", label: "Emergência", count: emergencyContacts.length },
+                  ] as const
+                ).map((item) => (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    size="sm"
+                    variant={prepSubTab === item.id ? "default" : "outline"}
+                    className="rounded-full text-xs gap-1.5"
+                    onClick={() => setPrepSubTab(item.id)}
+                  >
+                    {item.label}
+                    {item.count > 0 && <span className="opacity-80">({item.count})</span>}
+                  </Button>
+                ))}
+              </div>
+
+              {prepSubTab === "checklist" && <ChecklistTab tripId={id} familyId={fid} />}
+              {prepSubTab === "documentos" && <DocumentsTab tripId={id} familyId={fid} />}
+              {prepSubTab === "seguro" && (
+                <ReservationsTab tripId={id} familyId={fid} kind="seguro" tripStart={trip.start_date} tripEnd={trip.end_date} />
+              )}
+              {prepSubTab === "emergencia" && <EmergencyTab tripId={id} familyId={fid} />}
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
+      </section>
+
+      <AddTripItemDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        tripId={id}
+        familyId={fid}
+        tripStart={trip.start_date}
+        tripEnd={trip.end_date}
+      />
 
       <SendTripNotificationModal
         open={notifyOpen}

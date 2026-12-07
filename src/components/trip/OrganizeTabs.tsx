@@ -357,7 +357,7 @@ export function ChecklistTab({ tripId, familyId }: Props) {
                             onSuccess: () => {
                               void deleteLinkedTimelineActivities(
                                 tripId,
-                                { type: "checklist", title: i.title },
+                                { type: "checklist", id: i.id, title: i.title },
                                 qc,
                               );
                             },
@@ -470,7 +470,7 @@ export function DocumentsTab({ tripId, familyId }: Props) {
     qc.invalidateQueries({ queryKey: ["documents", tripId] });
     void deleteLinkedTimelineActivities(
       tripId,
-      { type: "document", title: doc.title, file_name: doc.file_name },
+      { type: "document", id: doc.id, title: doc.title, file_name: doc.file_name },
       qc,
     );
   }
@@ -559,7 +559,7 @@ export function EmergencyTab({ tripId, familyId }: Props) {
                   onSuccess: () => {
                     void deleteLinkedTimelineActivities(
                       tripId,
-                      { type: "emergency", name: c.name },
+                      { type: "emergency", id: c.id, name: c.name },
                       qc,
                     );
                   },

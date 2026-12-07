@@ -1,4 +1,5 @@
 const ORDER_TAG_RE = /\[ord:(\d+)\]/g;
+const REF_TAG_RE = /\[ref:[^\]]+\]/g;
 const SINGLE_ORDER_TAG_RE = /\[ord:(\d+)\]/;
 
 /** Extracts the numeric order from `[ord:N]` in notes, or null if absent. */
@@ -8,16 +9,17 @@ export function getActivityOrder(notes: string | null | undefined): number | nul
   return match ? Number(match[1]) : null;
 }
 
-/** Removes internal `[ord:N]` tags from notes for clean UI display. */
+/** Removes internal `[ord:N]` and `[ref:...]` tags from notes for clean UI display. */
 export function cleanActivityNotes(notes: string | null | undefined): string {
   if (!notes) return "";
-  return notes.replace(ORDER_TAG_RE, "").replace(/\s{2,}/g, " ").trim();
+  return notes.replace(ORDER_TAG_RE, "").replace(REF_TAG_RE, "").replace(/\s{2,}/g, " ").trim();
 }
 
-/** Returns notes updated with `[ord:order]`, preserving existing user notes. */
+/** Returns notes updated with `[ord:order]`, preserving existing user notes and `[ref:...]` tags. */
 export function withActivityOrder(notes: string | null | undefined, order: number): string {
+  const refMatch = notes?.match(/\[ref:[^\]]+\]/)?.[0];
   const cleaned = cleanActivityNotes(notes);
-  return cleaned ? `${cleaned} [ord:${order}]` : `[ord:${order}]`;
+  return [cleaned, refMatch, `[ord:${order}]`].filter(Boolean).join(" ");
 }
 
 /** Sorts a day's activities by explicit `[ord:N]` first, then `time`, then `created_at`. */

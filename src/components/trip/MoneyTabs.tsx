@@ -139,6 +139,7 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
           trip_id: tripId,
           family_id: familyId,
           ...entry,
+          notes: [entry.notes, `[ref:${row.id}]`].filter(Boolean).join(" "),
         })),
       );
       if (actErr) toast.error(`Salvo, mas falhou ao adicionar ao roteiro: ${actErr.message}`);
@@ -353,6 +354,7 @@ export function ReservationsTab({ tripId, familyId, kind, kinds, sectionLabel, a
                           tripId,
                           {
                             type: "reservation",
+                            id: r.id,
                             kind: r.kind,
                             title: r.title,
                             confirmation_code: r.confirmation_code,
@@ -466,7 +468,7 @@ export function ExpensesTab({ tripId, familyId, budget }: Props & { budget: numb
                     onSuccess: () => {
                       void deleteLinkedTimelineActivities(
                         tripId,
-                        { type: "expense", description: e.description },
+                        { type: "expense", id: e.id, description: e.description },
                         qc,
                       );
                     },

@@ -262,6 +262,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
               trip_id: tripId,
               family_id: familyId,
               ...entry,
+              notes: [entry.notes, `[ref:${row.id}]`].filter(Boolean).join(" "),
             })),
           );
           if (actErr) throw actErr;

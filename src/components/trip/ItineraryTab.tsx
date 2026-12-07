@@ -1,5 +1,9 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import {
+  ArrowDown,
+  ArrowUp,
   Bed,
   Bus,
   Car,
@@ -50,6 +54,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { HIDDEN_FROM_ITINERARY_TAG, itineraryReservations } from "@/lib/reservation-fields";
+import { cleanActivityNotes, getActivityOrder, sortDayActivities, withActivityOrder } from "@/lib/itinerary-order";
 import { SuggestItineraryModal } from "@/components/trip/SuggestItineraryModal";
 import { ReservationDetailDialog, type ReservationRow } from "@/components/trip/ReservationDetailDialog";
 import { DocumentPreviewModal, type PreviewDocument } from "@/components/trip/DocumentPreviewModal";
@@ -127,6 +132,7 @@ export function ItineraryTab({
 }: Props) {
   const { data = [] } = useTripRows("activities", tripId);
   const m = useTripMutations("activities", tripId, familyId);
+  const qc = useQueryClient();
   const { data: res = [] } = useTripRows("reservations", tripId);
   const { data: docs = [] } = useTripRows("documents", tripId);
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -171,8 +177,43 @@ export function ItineraryTab({
       time: activity.time ? activity.time.slice(0, 5) : "",
       location: activity.location || "",
       cost: activity.estimated_cost && Number(activity.estimated_cost) > 0 ? String(activity.estimated_cost) : "",
-      notes: activity.notes || "",
+      notes: cleanActivityNotes(activity.notes),
     });
+  }
+
+  async function moveDayItem(dayItems: (typeof data)[number][], index: number, direction: -1 | 1) {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= dayItems.length) return;
+
+    const reordered = [...dayItems];
+    const [moved] = reordered.splice(index, 1);
+    if (!moved) return;
+    reordered.splice(targetIndex, 0, moved);
+
+    const updatedNotesById = new Map<string, string>();
+    reordered.forEach((item, idx) => {
+      updatedNotesById.set(item.id, withActivityOrder(item.notes, idx));
+    });
+
+    qc.setQueryData(["activities", tripId], (old: typeof data | undefined) =>
+      (old ?? []).map((row) =>
+        updatedNotesById.has(row.id) ? { ...row, notes: updatedNotesById.get(row.id)! } : row,
+      ),
+    );
+
+    try {
+      await Promise.all(
+        reordered.map(async (item) => {
+          const nextNotes = updatedNotesById.get(item.id)!;
+          if (nextNotes === (item.notes ?? "")) return;
+          const { error } = await supabase.from("activities").update({ notes: nextNotes }).eq("id", item.id);
+          if (error) throw error;
+        }),
+      );
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao reordenar atividades.");
+      qc.invalidateQueries({ queryKey: ["activities", tripId] });
+    }
   }
 
   async function handleSaveEdit(e: React.FormEvent) {
@@ -184,6 +225,12 @@ export function ItineraryTab({
     }
 
     const targetDate = editForm.date === "__undated__" || !editForm.date ? null : editForm.date;
+    const existingOrder = getActivityOrder(editingActivity.notes);
+    const cleanedNotes = editForm.notes.trim();
+    const finalNotes =
+      existingOrder !== null
+        ? withActivityOrder(cleanedNotes, existingOrder)
+        : cleanedNotes || null;
 
     await m.update.mutateAsync({
       id: editingActivity.id,
@@ -192,7 +239,7 @@ export function ItineraryTab({
       time: editForm.time ? `${editForm.time}:00` : null,
       location: editForm.location.trim() || null,
       estimated_cost: editForm.cost ? Number(editForm.cost) : 0,
-      notes: editForm.notes.trim() || null,
+      notes: finalNotes,
     });
 
     if (targetDate) {
@@ -258,7 +305,7 @@ export function ItineraryTab({
         }}
       />
       {days.map((day, i) => {
-        const items = timelineActivities.filter((a) => a.date === day).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99"));
+        const items = sortDayActivities(timelineActivities.filter((a) => a.date === day));
         return (
           <section key={day} className="rounded-2xl border bg-card p-5 shadow-soft">
             <header className="mb-3 flex items-baseline gap-3">
@@ -296,10 +343,11 @@ export function ItineraryTab({
                 </li>
                 );
               })}
-              {items.map((a) => {
+              {items.map((a, idx) => {
                 const TypeIcon = getActivityTypeIcon(a, res);
                 const matchedRes = getMatchingReservation(a, res);
                 const matchedDocsCount = matchedRes ? docs.filter((d) => d.reservation_id === matchedRes.id).length : 0;
+                const displayNotes = cleanActivityNotes(a.notes);
                 return (
                 <li key={a.id} className="group flex items-start gap-3 rounded-xl px-2 py-2 hover:bg-muted">
                   <button
@@ -320,9 +368,9 @@ export function ItineraryTab({
                     >
                       {a.title}
                     </button>
-                    {a.notes && (
+                    {displayNotes && (
                       <p className="text-xs text-muted-foreground/85 line-clamp-2 mt-0.5 italic">
-                        {a.notes}
+                        {displayNotes}
                       </p>
                     )}
                     <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground mt-0.5">
@@ -340,7 +388,35 @@ export function ItineraryTab({
                       )}
                     </p>
                   </div>
-                  <div className="flex items-center gap-1 opacity-70 sm:opacity-0 transition group-hover:opacity-100 sm:group-focus-within:opacity-100 shrink-0">
+                  <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 transition group-hover:opacity-100 sm:group-focus-within:opacity-100 shrink-0">
+                    {items.length > 1 && (
+                      <>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          disabled={idx === 0}
+                          aria-label="Mover para cima"
+                          title="Mover para cima"
+                          onClick={() => void moveDayItem(items, idx, -1)}
+                          className="size-8 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors disabled:opacity-30"
+                        >
+                          <ArrowUp className="size-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          disabled={idx === items.length - 1}
+                          aria-label="Mover para baixo"
+                          title="Mover para baixo"
+                          onClick={() => void moveDayItem(items, idx, 1)}
+                          className="size-8 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg transition-colors disabled:opacity-30"
+                        >
+                          <ArrowDown className="size-4" />
+                        </Button>
+                      </>
+                    )}
                     <Button
                       type="button"
                       size="icon"

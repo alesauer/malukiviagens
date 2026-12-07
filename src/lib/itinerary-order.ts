@@ -1,0 +1,39 @@
+const ORDER_TAG_RE = /\[ord:(\d+)\]/g;
+const SINGLE_ORDER_TAG_RE = /\[ord:(\d+)\]/;
+
+/** Extracts the numeric order from `[ord:N]` in notes, or null if absent. */
+export function getActivityOrder(notes: string | null | undefined): number | null {
+  if (!notes) return null;
+  const match = notes.match(SINGLE_ORDER_TAG_RE);
+  return match ? Number(match[1]) : null;
+}
+
+/** Removes internal `[ord:N]` tags from notes for clean UI display. */
+export function cleanActivityNotes(notes: string | null | undefined): string {
+  if (!notes) return "";
+  return notes.replace(ORDER_TAG_RE, "").replace(/\s{2,}/g, " ").trim();
+}
+
+/** Returns notes updated with `[ord:order]`, preserving existing user notes. */
+export function withActivityOrder(notes: string | null | undefined, order: number): string {
+  const cleaned = cleanActivityNotes(notes);
+  return cleaned ? `${cleaned} [ord:${order}]` : `[ord:${order}]`;
+}
+
+/** Sorts a day's activities by explicit `[ord:N]` first, then `time`, then `created_at`. */
+export function sortDayActivities<T extends { notes?: string | null; time?: string | null; created_at?: string | null }>(
+  items: T[],
+): T[] {
+  return [...items].sort((a, b) => {
+    const ordA = getActivityOrder(a.notes);
+    const ordB = getActivityOrder(b.notes);
+    if (ordA !== null && ordB !== null && ordA !== ordB) return ordA - ordB;
+    if (ordA !== null && ordB === null) return -1;
+    if (ordA === null && ordB !== null) return 1;
+
+    const timeCmp = (a.time ?? "99:99").localeCompare(b.time ?? "99:99");
+    if (timeCmp !== 0) return timeCmp;
+
+    return (a.created_at ?? "").localeCompare(b.created_at ?? "");
+  });
+}

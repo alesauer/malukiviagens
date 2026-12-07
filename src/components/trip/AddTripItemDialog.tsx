@@ -24,7 +24,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { extractFlightFromDocument } from "@/lib/ai.functions";
+import { extractReservationFromDocument } from "@/lib/ai.functions";
 import { prepareDocumentForOcr } from "@/lib/document-ocr";
 import { CHECKLIST_CATEGORIES } from "@/lib/checklist-template";
 import { uploadTripDocument } from "@/lib/documents";
@@ -98,7 +98,7 @@ type Props = {
 
 export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripStart, tripEnd }: Props) {
   const qc = useQueryClient();
-  const extractFlightFn = useServerFn(extractFlightFromDocument);
+  const extractReservationFn = useServerFn(extractReservationFromDocument);
   const days = tripDays(tripStart, tripEnd);
 
   const [step, setStep] = useState<"pick" | "form">("pick");
@@ -165,7 +165,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
     onOpenChange(next);
   }
 
-  async function handleFlightOcrUpload(file: File | null) {
+  async function handleReservationOcrUpload(file: File | null, kind: "voo" | "hospedagem") {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) {
       toast.error("Arquivo maior que 25 MB.");
@@ -180,8 +180,9 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
       const token = sessionData.session?.access_token;
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
-      const res = await extractFlightFn({
+      const res = await extractReservationFn({
         data: {
+          kind,
           ...payload,
           tripYear: tripStart.slice(0, 4),
         },
@@ -193,7 +194,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         return;
       }
 
-      const f = res.flight;
+      const f = res.data;
       setResForm((prev) => ({
         ...prev,
         title: f.title || prev.title,
@@ -201,14 +202,19 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
         confirmation_code: f.confirmation_code || prev.confirmation_code,
         starts_at: f.starts_at || prev.starts_at,
         ends_at: f.ends_at || prev.ends_at,
+        address: f.address || prev.address,
         cost: f.cost || prev.cost,
       }));
       setResFiles((prev) => (prev.some((p) => p.name === file.name && p.size === file.size) ? prev : [...prev, file]));
-      if (f.provider || f.confirmation_code || f.cost) {
+      if (f.provider || f.confirmation_code || f.address || f.cost) {
         setShowMoreDetails(true);
       }
       setOcrFilledFile(file.name);
-      toast.success("Dados do voo extraídos! Confira os campos antes de salvar.");
+      toast.success(
+        kind === "voo"
+          ? "Dados do voo extraídos! Confira os campos antes de salvar."
+          : "Dados da hospedagem extraídos! Confira os campos antes de salvar.",
+      );
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Falha ao ler documento.");
     } finally {
@@ -570,13 +576,15 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
               {/* RESERVAS */}
               {resFields && (
                 <div className="space-y-3">
-                  {selectedId === "voo" && (
+                  {(selectedId === "voo" || selectedId === "hospedagem") && (
                     <div className="rounded-xl border border-dashed border-primary/40 bg-secondary/40 p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <Sparkles className="size-4 shrink-0 text-primary" />
                           <span className="text-xs font-medium text-foreground truncate">
-                            Importar bilhete com IA (opcional)
+                            {selectedId === "voo"
+                              ? "Importar bilhete com IA (opcional)"
+                              : "Importar voucher do hotel com IA (opcional)"}
                           </span>
                         </div>
                         <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-card border px-3 py-1.5 text-xs font-medium hover:border-primary/60 transition-colors">
@@ -599,7 +607,7 @@ export function AddTripItemDialog({ open, onOpenChange, tripId, familyId, tripSt
                             onChange={(e) => {
                               const f = e.target.files?.[0] ?? null;
                               e.target.value = "";
-                              void handleFlightOcrUpload(f);
+                              void handleReservationOcrUpload(f, selectedId);
                             }}
                           />
                         </label>

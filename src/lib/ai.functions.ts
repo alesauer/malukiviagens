@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { parseFlightExtractionJson } from "@/lib/flight-ocr";
+import { parseReservationExtractionJson } from "@/lib/flight-ocr";
 
 const Input = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) })).min(1).max(30),
@@ -331,16 +331,46 @@ Categorias permitidas para "category": "imperdivel", "passeio", "gastronomia", "
     }
   });
 
-const ExtractFlightInput = z.object({
+const ExtractReservationInput = z.object({
+  kind: z.enum(["voo", "hospedagem"]).default("voo"),
   fileName: z.string().min(1).max(200),
   text: z.string().max(25000).optional(),
   imageDataUrl: z.string().max(8_000_000).optional(),
   tripYear: z.string().max(10).optional(),
 });
 
-export const extractFlightFromDocument = createServerFn({ method: "POST" })
+const RESERVATION_EXTRACTION_PROMPTS: Record<"voo" | "hospedagem", { docLabel: string; jsonShape: string }> = {
+  voo: {
+    docLabel: "bilhetes e confirmações de voo",
+    jsonShape:
+      `{\n` +
+      `  "title": "Origem → Destino · Número do voo (ex.: São Paulo (GRU) → Recife (REC) · LA 3456)",\n` +
+      `  "provider": "Companhia aérea (ex.: LATAM, Azul, Gol)",\n` +
+      `  "confirmation_code": "Código localizador da reserva",\n` +
+      `  "starts_at": "YYYY-MM-DDTHH:mm da partida (ou vazio se não encontrar)",\n` +
+      `  "ends_at": "YYYY-MM-DDTHH:mm da chegada ou voo de volta se houver (ou vazio)",\n` +
+      `  "address": "",\n` +
+      `  "cost": "Valor total numérico em reais, ex: 1450.50 (ou vazio)"\n` +
+      `}`,
+  },
+  hospedagem: {
+    docLabel: "reservas e vouchers de hospedagem/hotel",
+    jsonShape:
+      `{\n` +
+      `  "title": "Nome do hotel, pousada ou imóvel (ex.: Pousada Vila do Mar)",\n` +
+      `  "provider": "",\n` +
+      `  "confirmation_code": "",\n` +
+      `  "starts_at": "YYYY-MM-DDTHH:mm do check-in (se só houver data, use 14:00; ou vazio)",\n` +
+      `  "ends_at": "YYYY-MM-DDTHH:mm do check-out (se só houver data, use 12:00; ou vazio)",\n` +
+      `  "address": "Endereço completo da hospedagem (ou vazio)",\n` +
+      `  "cost": "Valor total numérico em reais, ex: 3200.00 (ou vazio)"\n` +
+      `}`,
+  },
+};
+
+export const extractReservationFromDocument = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => ExtractFlightInput.parse(d))
+  .validator((d: unknown) => ExtractReservationInput.parse(d))
   .handler(async ({ data, context }) => {
     const cfg = await getActiveAiConfig(context);
     if (!cfg.activeKey && (!cfg.gatewayKey || !cfg.connectionKey)) {
@@ -367,20 +397,13 @@ export const extractFlightFromDocument = createServerFn({ method: "POST" })
       };
     }
 
+    const spec = RESERVATION_EXTRACTION_PROMPTS[data.kind];
     const yearHint = data.tripYear ? `Ano de referência da viagem: ${data.tripYear}.` : "";
     const systemPrompt =
-      "Você extrai dados de bilhetes e confirmações de voo para o app Maluki Viagens. Responda APENAS com um objeto JSON válido (sem explicações).";
+      `Você extrai dados de ${spec.docLabel} para o app Maluki Viagens. Responda APENAS com um objeto JSON válido (sem explicações).`;
     const userInstructions =
-      `Extraia os dados do voo do documento "${data.fileName}". ${yearHint}\n` +
-      `Retorne EXATAMENTE este JSON:\n` +
-      `{\n` +
-      `  "title": "Origem → Destino · Número do voo (ex.: São Paulo (GRU) → Recife (REC) · LA 3456)",\n` +
-      `  "provider": "Companhia aérea (ex.: LATAM, Azul, Gol)",\n` +
-      `  "confirmation_code": "Código localizador da reserva",\n` +
-      `  "starts_at": "YYYY-MM-DDTHH:mm da partida (ou vazio se não encontrar)",\n` +
-      `  "ends_at": "YYYY-MM-DDTHH:mm da chegada ou voo de volta se houver (ou vazio)",\n` +
-      `  "cost": "Valor total numérico em reais, ex: 1450.50 (ou vazio)"\n` +
-      `}`;
+      `Extraia os dados do documento "${data.fileName}". ${yearHint}\n` +
+      `Retorne EXATAMENTE este JSON:\n${spec.jsonShape}`;
 
     const userContent = hasText
       ? `${userInstructions}\n\nTexto extraído do documento:\n${data.text!.slice(0, 18000)}`
@@ -414,15 +437,15 @@ export const extractFlightFromDocument = createServerFn({ method: "POST" })
 
       const res = (await response.json()) as { choices?: { message?: { content?: string } }[] };
       const rawText = res.choices?.[0]?.message?.content?.trim() || "";
-      const flight = parseFlightExtractionJson(rawText);
-      if (!flight) {
+      const extracted = parseReservationExtractionJson(rawText);
+      if (!extracted) {
         return {
           ok: false as const,
-          message: "A IA não conseguiu identificar os dados do voo neste documento.",
+          message: "A IA não conseguiu identificar os dados neste documento.",
         };
       }
 
-      return { ok: true as const, flight };
+      return { ok: true as const, data: extracted };
     } catch (err: unknown) {
       return {
         ok: false as const,

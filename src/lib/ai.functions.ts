@@ -200,7 +200,8 @@ export const askAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => Input.parse(d))
   .handler(async ({ data, context }) => {
-    const { activeKey, activeProvider, gatewayKey, connectionKey } = await getActiveAiConfig(context);
+    const cfg = await getActiveAiConfig(context);
+    const { activeKey, activeProvider, gatewayKey, connectionKey } = cfg;
 
     let tripInfo: { title: string; main_destination: string | null; start_date: string; end_date: string; budget: number | null; description: string | null } | null = null;
     let tripContext = "Nenhuma viagem selecionada.";
@@ -216,7 +217,7 @@ export const askAssistant = createServerFn({ method: "POST" })
     if (!activeKey && (!gatewayKey || !connectionKey)) {
       if (tripInfo) {
         return {
-          reply: `Para respostas automáticas com IA, adicione sua chave \`DEEPSEEK_API_KEY\` ou \`OPENAI_API_KEY\` no menu **Outros > Geral > IA** ou no arquivo \`.env\` do servidor.\n\n` +
+          reply: `Para respostas automáticas com IA, adicione sua chave do **Google Gemini (Gratuito)**, **DeepSeek** ou **OpenAI** no menu **Outros > Geral > IA**.\n\n` +
             `**Contexto da Viagem Atual (${tripInfo.title}):**\n` +
             `- **Destino:** ${tripInfo.main_destination || "Não informado"}\n` +
             `- **Período:** ${tripInfo.start_date} a ${tripInfo.end_date}\n` +
@@ -225,7 +226,7 @@ export const askAssistant = createServerFn({ method: "POST" })
         };
       }
       return {
-        reply: "Para ativar o assistente inteligente, adicione a chave do **DeepSeek** ou **OpenAI** no menu **Outros > Geral > IA** ou no seu arquivo `.env`.",
+        reply: "Para ativar o assistente inteligente, adicione a chave do **Google Gemini (Gratuito)**, **DeepSeek** ou **OpenAI** no menu **Outros > Geral > IA**.",
       };
     }
 
@@ -234,28 +235,22 @@ export const askAssistant = createServerFn({ method: "POST" })
         "Você é o assistente de viagens da família no app Maluki Viagens. Responda em português do Brasil, de forma calorosa e objetiva, com markdown simples (títulos curtos, listas). Para roteiros, organize por dia com horários sugeridos e estimativas de gastos em moeda local e/ou R$. Considere crianças e ritmo familiar quando fizer sentido. Contexto: " +
         tripContext;
 
-      let endpoint = "https://api.deepseek.com/chat/completions";
-      let model = "deepseek-chat";
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-
-      if (activeKey) {
-        if (activeProvider === "openai") {
-          endpoint = "https://api.openai.com/v1/chat/completions";
-          model = "gpt-4o-mini";
-          headers["Authorization"] = `Bearer ${activeKey}`;
-        } else {
-          endpoint = "https://api.deepseek.com/chat/completions";
-          model = "deepseek-chat";
-          headers["Authorization"] = `Bearer ${activeKey}`;
-        }
-      } else {
-        endpoint = "https://connector-gateway.lovable.dev/udc_deepseek/chat/completions";
-        model = "deepseek-flash";
-        headers["Authorization"] = `Bearer ${gatewayKey}`;
-        headers["X-Connection-Api-Key"] = connectionKey!;
+      if (activeProvider === "gemini" && activeKey) {
+        const conversationText = data.messages
+          .map((m) => `${m.role === "user" ? "Usuário" : "Assistente"}: ${m.content}`)
+          .join("\n\n");
+        const g = await callGeminiGenerateContent({
+          apiKey: activeKey,
+          systemInstruction: instructions,
+          parts: [{ text: conversationText }],
+          maxOutputTokens: 3000,
+          timeoutMs: 55000,
+        });
+        if (!g.ok) return { reply: g.message };
+        return { reply: g.text || "Não consegui gerar uma resposta agora. Tente reformular." };
       }
+
+      const { endpoint, model, headers } = buildAiRequestTarget(cfg);
 
       const response = await fetch(endpoint, {
         method: "POST",
@@ -295,13 +290,14 @@ export const generateItinerarySuggestionsAi = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => SuggestAiInput.parse(d))
   .handler(async ({ data, context }) => {
-    const { activeKey, activeProvider, gatewayKey, connectionKey } = await getActiveAiConfig(context);
+    const cfg = await getActiveAiConfig(context);
+    const { activeKey, activeProvider, gatewayKey, connectionKey } = cfg;
 
     if (!activeKey && (!gatewayKey || !connectionKey)) {
       return {
         ok: false as const,
         error: "NO_KEY" as const,
-        message: "Para gerar sugestões com IA, adicione sua chave de API (DeepSeek ou OpenAI) em Outros > Geral > IA.",
+        message: "Para gerar sugestões com IA, adicione sua chave de API (Gemini, DeepSeek ou OpenAI) em Outros > Geral > IA.",
       };
     }
 
@@ -337,50 +333,46 @@ Responda ESTRITAMENTE em formato JSON (um array de objetos válido), sem blocos 
 Categorias permitidas para "category": "imperdivel", "passeio", "gastronomia", "cultura", "natureza", "criancas".
 "dayOffset" deve ser um número inteiro (0 = primeiro dia, 1 = segundo dia, etc.).`;
 
-    let endpoint = "https://api.deepseek.com/chat/completions";
-    let model = "deepseek-chat";
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-
-    if (activeKey) {
-      if (activeProvider === "openai") {
-        endpoint = "https://api.openai.com/v1/chat/completions";
-        model = "gpt-4o-mini";
-        headers["Authorization"] = `Bearer ${activeKey}`;
-      } else {
-        endpoint = "https://api.deepseek.com/chat/completions";
-        model = "deepseek-chat";
-        headers["Authorization"] = `Bearer ${activeKey}`;
-      }
-    } else {
-      endpoint = "https://connector-gateway.lovable.dev/udc_deepseek/chat/completions";
-      model = "deepseek-flash";
-      headers["Authorization"] = `Bearer ${gatewayKey}`;
-      headers["X-Connection-Api-Key"] = connectionKey!;
-    }
-
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          model,
-          messages: [
-            {
-              role: "system",
-              content: "Você é um assistente especialista em viagens da família Maluki. Responda apenas com o JSON puro solicitado.",
-            },
-            { role: "user", content: prompt },
-          ],
-        }),
-        signal: AbortSignal.timeout(45000),
-      });
+      let rawText = "";
+      if (activeProvider === "gemini" && activeKey) {
+        const g = await callGeminiGenerateContent({
+          apiKey: activeKey,
+          systemInstruction:
+            "Você é um assistente especialista em viagens da família Maluki. Responda apenas com o JSON puro solicitado.",
+          parts: [{ text: prompt }],
+          maxOutputTokens: 2000,
+          timeoutMs: 45000,
+        });
+        if (!g.ok) {
+          return { ok: false as const, error: "API_ERROR" as const, message: g.message };
+        }
+        rawText = g.text;
+      } else {
+        const { endpoint, model, headers } = buildAiRequestTarget(cfg);
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: "system",
+                content: "Você é um assistente especialista em viagens da família Maluki. Responda apenas com o JSON puro solicitado.",
+              },
+              { role: "user", content: prompt },
+            ],
+          }),
+          signal: AbortSignal.timeout(45000),
+        });
 
-      if (!response.ok) {
-        return { ok: false as const, error: "API_ERROR" as const, message: `Erro no provedor de IA (código ${response.status}).` };
+        if (!response.ok) {
+          return { ok: false as const, error: "API_ERROR" as const, message: `Erro no provedor de IA (código ${response.status}).` };
+        }
+
+        const res = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+        rawText = res.choices?.[0]?.message?.content?.trim() || "";
       }
-
-      const res = (await response.json()) as { choices?: { message?: { content?: string } }[] };
-      const rawText = res.choices?.[0]?.message?.content?.trim() || "";
 
       // Extrai JSON mesmo se envolto com markdown
       const jsonMatch = rawText.match(/\[[\s\S]*\]/);
@@ -664,6 +656,18 @@ export async function generateReminderDestinationTip(params: {
       `Roteiro planejado:\n${itinerarySummary}\n\n` +
       `${focusHint}\n` +
       `Escreva UMA dica curta, prática e útil (2 a 3 frases, no máximo 280 caracteres) sobre o destino baseada no roteiro acima, em português do Brasil, pronta para enviar no WhatsApp (sem saudações, sem título e sem listas).`;
+
+    if (cfg.activeProvider === "gemini" && cfg.activeKey) {
+      const g = await callGeminiGenerateContent({
+        apiKey: cfg.activeKey,
+        systemInstruction:
+          "Você é o assistente de viagens da família Maluki. Gere apenas uma dica objetiva e prática sobre o destino baseada no roteiro.",
+        parts: [{ text: prompt }],
+        maxOutputTokens: 220,
+        timeoutMs: 12000,
+      });
+      return g.ok && g.text ? g.text : fallback;
+    }
 
     const response = await fetch(endpoint, {
       method: "POST",

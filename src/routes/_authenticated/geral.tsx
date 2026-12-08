@@ -25,7 +25,9 @@ import {
   Radio,
   Info,
   BellRing,
+  Images,
 } from "lucide-react";
+import { MuralAdminSection } from "@/components/mural/MuralAdminSection";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { testAiConnection } from "@/lib/ai.functions";
@@ -44,7 +46,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 export const Route = createFileRoute("/_authenticated/geral")({
   validateSearch: z.object({
-    tab: z.enum(["ia", "alertas", "integracoes"]).optional(),
+    tab: z.enum(["ia", "alertas", "integracoes", "mural"]).optional(),
   }),
   head: () => ({
     meta: [
@@ -57,7 +59,7 @@ export const Route = createFileRoute("/_authenticated/geral")({
 
 function GeralPage() {
   const search = Route.useSearch();
-  const [activeTab, setActiveTab] = useState<"ia" | "alertas" | "integracoes">(
+  const [activeTab, setActiveTab] = useState<"ia" | "alertas" | "integracoes" | "mural">(
     search.tab || "ia"
   );
   const { data: family, isLoading: familyLoading } = useFamily();
@@ -311,10 +313,10 @@ function GeralPage() {
       {/* Sistema de Abas (Zero scroll no mobile com grid equilibrado) */}
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setActiveTab(v as "ia" | "alertas" | "integracoes")}
+        onValueChange={(v) => setActiveTab(v as "ia" | "alertas" | "integracoes" | "mural")}
         className="w-full"
       >
-        <TabsList className="grid grid-cols-3 h-11 w-full rounded-2xl bg-secondary/80 p-1 md:inline-flex md:w-auto md:gap-2">
+        <TabsList className="grid grid-cols-4 h-11 w-full rounded-2xl bg-secondary/80 p-1 md:inline-flex md:w-auto md:gap-2">
           <TabsTrigger value="ia" className="rounded-xl px-2 sm:px-4 text-xs sm:text-sm data-[state=active]:bg-card data-[state=active]:shadow-soft">
             <Sparkles className="mr-1.5 sm:mr-2 size-3.5 sm:size-4 text-accent shrink-0" />
             <span className="truncate">IA</span>
@@ -326,6 +328,10 @@ function GeralPage() {
           <TabsTrigger value="integracoes" className="rounded-xl px-2 sm:px-4 text-xs sm:text-sm data-[state=active]:bg-card data-[state=active]:shadow-soft">
             <Webhook className="mr-1.5 sm:mr-2 size-3.5 sm:size-4 text-primary shrink-0" />
             <span className="truncate">Integrações</span>
+          </TabsTrigger>
+          <TabsTrigger value="mural" className="rounded-xl px-2 sm:px-4 text-xs sm:text-sm data-[state=active]:bg-card data-[state=active]:shadow-soft">
+            <Images className="mr-1.5 sm:mr-2 size-3.5 sm:size-4 text-emerald-600 shrink-0" />
+            <span className="truncate">Mural</span>
           </TabsTrigger>
         </TabsList>
 
@@ -996,6 +1002,16 @@ function GeralPage() {
               </CardContent>
             </Card>
           </form>
+        </TabsContent>
+
+        {/* 4. ABA: MURAL DE FOTOGRAFIAS */}
+        <TabsContent value="mural" className="mt-6">
+          {family && (
+            <MuralAdminSection
+              familyId={family.id}
+              rawNotificationSettings={(family.notification_settings as Record<string, unknown> | null) ?? null}
+            />
+          )}
         </TabsContent>
       </Tabs>
     </div>

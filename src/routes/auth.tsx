@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -7,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import hero from "@/assets/hero-family-travel.jpg";
 import { normalizeInviteCode, signupMetadata } from "@/lib/family-invite";
+import { getPublicMural } from "@/lib/mural.functions";
+import { MuralGallery } from "@/components/mural/MuralGallery";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -30,6 +33,13 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
+
+  const { data: mural } = useQuery({
+    queryKey: ["public-mural"],
+    queryFn: () => getPublicMural(),
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+  });
 
   async function completeGoogleInvite() {
     const code = window.localStorage.getItem("maluki:pending-family-invite");
@@ -101,13 +111,14 @@ function AuthPage() {
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       <div className="relative hidden lg:block">
-        <img src={hero} alt="Família caminhando à beira-mar no pôr do sol" className="absolute inset-0 h-full w-full object-cover" width={1600} height={1008} />
-        <div className="absolute inset-0 bg-hero-fade" />
-        <p className="absolute bottom-10 left-10 max-w-sm font-display text-3xl text-primary-foreground">
-          Cada viagem da família, organizada num lugar só.
-        </p>
+        <MuralGallery mural={mural} fallbackSrc={hero} />
       </div>
-      <div className="flex items-center justify-center px-6 py-12">
+      <div className="flex flex-col items-center justify-center px-6 py-10">
+        {mural?.enabled && mural.images.length > 0 && (
+          <div className="mb-6 h-40 w-full max-w-sm overflow-hidden rounded-2xl shadow-soft lg:hidden">
+            <MuralGallery mural={mural} fallbackSrc={hero} compact />
+          </div>
+        )}
         <div className="w-full max-w-sm">
           <Link to="/" className="font-display text-2xl font-semibold text-primary">
             Maluki<span className="text-accent">.</span>

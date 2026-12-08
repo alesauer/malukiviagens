@@ -246,3 +246,46 @@ export function filterAndSortMuralImages(
     return b.createdAt.localeCompare(a.createdAt);
   });
 }
+
+const GOOGLE_PHOTOS_HOSTS = new Set(["photos.app.goo.gl", "photos.google.com"]);
+
+/**
+ * Valida se uma URL pertence exclusivamente ao Google Photos (proteção SSRF).
+ */
+export function isAllowedGooglePhotosUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "https:" && GOOGLE_PHOTOS_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export interface GooglePhotoCandidate {
+  id: string;
+  thumbUrl: string;
+  downloadUrl: string;
+}
+
+/**
+ * Extrai URLs de fotografias (lh3.googleusercontent.com/pw/...) do HTML público
+ * de um álbum compartilhado do Google Photos.
+ */
+export function extractGooglePhotosUrlsFromHtml(html: string, limit = 40): GooglePhotoCandidate[] {
+  const matches = html.match(/https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{20,}/g) ?? [];
+  const seen = new Set<string>();
+  const results: GooglePhotoCandidate[] = [];
+
+  for (const base of matches) {
+    if (seen.has(base)) continue;
+    seen.add(base);
+    results.push({
+      id: `gp-${results.length + 1}`,
+      thumbUrl: `${base}=w400-h300-c`,
+      downloadUrl: `${base}=w1600-h1200-no`,
+    });
+    if (results.length >= limit) break;
+  }
+
+  return results;
+}

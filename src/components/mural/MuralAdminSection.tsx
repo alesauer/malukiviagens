@@ -16,12 +16,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { saveAdminMuralConfig } from "@/lib/mural.functions";
+import {
+  importGooglePhotosToMural,
+  previewGooglePhotosAlbum,
+  saveAdminMuralConfig,
+} from "@/lib/mural.functions";
 import {
   extensionFromMime,
   filterAndSortMuralImages,
   normalizeMuralConfig,
   validateMuralImageFile,
+  type GooglePhotoCandidate,
   type MuralConfig,
   type MuralImageItem,
   type MuralLayoutStyle,
@@ -68,12 +73,14 @@ export function MuralAdminSection({ familyId, rawNotificationSettings }: MuralAd
     queryFn: async () => {
       const { data } = await supabase
         .from("trips")
-        .select("id, title, main_destination")
+        .select("id, title, main_destination, photos_url")
         .order("start_date", { ascending: true });
       return data ?? [];
     },
   });
   const saveConfigFn = useServerFn(saveAdminMuralConfig);
+  const previewGooglePhotosFn = useServerFn(previewGooglePhotosAlbum);
+  const importGooglePhotosFn = useServerFn(importGooglePhotosToMural);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const initialConfig = useMemo(
@@ -92,6 +99,14 @@ export function MuralAdminSection({ familyId, rawNotificationSettings }: MuralAd
   const [sortBy, setSortBy] = useState<MuralSortKey>("priority");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [uploadTripId, setUploadTripId] = useState<string>("none");
+
+  // Importador do Google Photos
+  const [googleUrl, setGoogleUrl] = useState("");
+  const [googleTripId, setGoogleTripId] = useState<string>("none");
+  const [loadingGoogle, setLoadingGoogle] = useState(false);
+  const [importingGoogle, setImportingGoogle] = useState(false);
+  const [googleCandidates, setGoogleCandidates] = useState<GooglePhotoCandidate[]>([]);
+  const [selectedGoogleIds, setSelectedGoogleIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     setConfig(initialConfig);
@@ -328,6 +343,53 @@ export function MuralAdminSection({ familyId, rawNotificationSettings }: MuralAd
     );
   }
 
+  const tripsWithPhotos = useMemo(() => trips.filter((t) => Boolean(t.photos_url)), [trips]);
+
+  async function handleFetchGooglePhotos() {
+    if (!googleUrl.trim()) {
+      toast.error("Cole um link do Google Photos ou selecione uma viagem com álbum.");
+      return;
+    }
+    setLoadingGoogle(true);
+    setGoogleCandidates([]);
+    setSelectedGoogleIds(new Set());
+    try {
+      const list = await previewGooglePhotosFn({ data: { shareUrl: googleUrl.trim() } });
+      setGoogleCandidates(list);
+      setSelectedGoogleIds(new Set(list.slice(0, 8).map((c) => c.id)));
+      toast.success(`${list.length} fotos encontradas no álbum!`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao buscar álbum do Google Photos.");
+    } finally {
+      setLoadingGoogle(false);
+    }
+  }
+
+  async function handleImportGoogleSelected() {
+    const chosen = googleCandidates.filter((c) => selectedGoogleIds.has(c.id));
+    if (chosen.length === 0) return;
+    setImportingGoogle(true);
+    try {
+      const result = await importGooglePhotosFn({
+        data: {
+          familyId,
+          tripId: googleTripId === "none" ? null : googleTripId,
+          items: chosen.map((c) => ({ downloadUrl: c.downloadUrl })),
+        },
+      });
+      setConfig(result.config);
+      setGoogleCandidates([]);
+      setSelectedGoogleIds(new Set());
+      await qc.invalidateQueries({ queryKey: ["family"] });
+      await qc.invalidateQueries({ queryKey: ["public-mural"] });
+      toast.success(`${result.importedCount} foto(s) importada(s) para o mural!`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao importar fotos.");
+    } finally {
+      setImportingGoogle(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Configurações gerais do mural */}
@@ -534,6 +596,11 @@ export function MuralAdminSection({ familyId, rawNotificationSettings }: MuralAd
               <Label className="text-xs uppercase tracking-wider text-muted-foreground">
                 Prévia da tela de login
               </Label>
+              {config.images.length === 0 && (
+                <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                  O mural ainda tem 0 fotos cadastradas. Enquanto estiver vazio, a prévia e a tela de login exibem a imagem padrão. Envie fotos ou importe de um álbum do Google Photos abaixo.
+                </p>
+              )}
               <div className="grid h-[420px] overflow-hidden rounded-2xl border border-border/70 shadow-md lg:grid-cols-2">
                 <MuralGallery mural={previewPayload} fallbackSrc={heroFallback} />
                 <div className="hidden flex-col items-center justify-center bg-background p-8 text-center lg:flex">
@@ -608,6 +675,124 @@ export function MuralAdminSection({ familyId, rawNotificationSettings }: MuralAd
                 {uploading ? "Enviando..." : "Enviar fotografias"}
               </Button>
             </div>
+          </div>
+
+          {/* Importar do Google Photos */}
+          <div className="space-y-3 rounded-2xl border border-border/70 bg-card/60 p-4">
+            <div className="flex flex-col gap-1">
+              <Label className="text-sm font-semibold">Importar de link compartilhado do Google Photos</Label>
+              <p className="text-xs text-muted-foreground">
+                Escolha uma viagem com álbum cadastrado ou cole um link público (photos.app.goo.gl) para importar fotos sem baixar manualmente.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2 lg:flex-row">
+              {tripsWithPhotos.length > 0 && (
+                <Select
+                  value={googleTripId}
+                  onValueChange={(tripId) => {
+                    setGoogleTripId(tripId);
+                    const found = tripsWithPhotos.find((t) => t.id === tripId);
+                    if (found?.photos_url) setGoogleUrl(found.photos_url);
+                  }}
+                >
+                  <SelectTrigger className="rounded-xl lg:w-60">
+                    <SelectValue placeholder="Álbuns das viagens" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Selecionar viagem com álbum...</SelectItem>
+                    {tripsWithPhotos.map((t) => (
+                      <SelectItem key={t.id} value={t.id}>
+                        {t.main_destination || t.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+
+              <Input
+                placeholder="https://photos.app.goo.gl/..."
+                value={googleUrl}
+                onChange={(e) => setGoogleUrl(e.target.value)}
+                className="flex-1 rounded-xl"
+              />
+
+              <Button
+                type="button"
+                variant="outline"
+                className="rounded-xl"
+                disabled={loadingGoogle}
+                onClick={() => void handleFetchGooglePhotos()}
+              >
+                {loadingGoogle && <Loader2 className="mr-2 size-4 animate-spin" />}
+                {loadingGoogle ? "Buscando..." : "Buscar fotos"}
+              </Button>
+            </div>
+
+            {googleCandidates.length > 0 && (
+              <div className="space-y-3 pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">
+                    {selectedGoogleIds.size} de {googleCandidates.length} foto(s) selecionada(s) (máx. 20 por importação)
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setSelectedGoogleIds(
+                          selectedGoogleIds.size > 0
+                            ? new Set()
+                            : new Set(googleCandidates.slice(0, 20).map((c) => c.id)),
+                        )
+                      }
+                    >
+                      {selectedGoogleIds.size > 0 ? "Desmarcar todas" : "Selecionar até 20"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={importingGoogle || selectedGoogleIds.size === 0}
+                      onClick={() => void handleImportGoogleSelected()}
+                    >
+                      {importingGoogle && <Loader2 className="mr-1.5 size-3.5 animate-spin" />}
+                      Importar selecionadas
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-6">
+                  {googleCandidates.map((cand) => {
+                    const checked = selectedGoogleIds.has(cand.id);
+                    return (
+                      <button
+                        key={cand.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGoogleIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(cand.id)) next.delete(cand.id);
+                            else if (next.size < 20) next.add(cand.id);
+                            return next;
+                          });
+                        }}
+                        className={`relative aspect-square overflow-hidden rounded-xl border-2 transition ${
+                          checked ? "border-primary ring-2 ring-primary/30" : "border-transparent opacity-75 hover:opacity-100"
+                        }`}
+                      >
+                        <img
+                          src={cand.thumbUrl}
+                          alt="Prévia Google Photos"
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Barra de filtros e ações em lote */}

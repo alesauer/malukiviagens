@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MURAL_SETTINGS,
+  extractGooglePhotosUrlsFromHtml,
   filterAndSortMuralImages,
+  isAllowedGooglePhotosUrl,
   normalizeMuralConfig,
   selectMuralBatch,
   validateMuralImageFile,
@@ -101,5 +103,22 @@ describe("mural helpers", () => {
     const bySearch = filterAndSortMuralImages(images, { query: "times" });
     expect(bySearch).toHaveLength(1);
     expect(bySearch[0].id).toBe("2");
+  });
+
+  it("validates Google Photos URLs and extracts unique image candidates", () => {
+    expect(isAllowedGooglePhotosUrl("https://photos.app.goo.gl/abc123")).toBe(true);
+    expect(isAllowedGooglePhotosUrl("https://photos.google.com/share/AF1QipXYZ")).toBe(true);
+    expect(isAllowedGooglePhotosUrl("http://localhost:8000/admin")).toBe(false);
+    expect(isAllowedGooglePhotosUrl("https://evil.com/photos")).toBe(false);
+
+    const html = `
+      ["https://lh3.googleusercontent.com/pw/AP1GczM1234567890ABCDEFGHIJKLMN",1600,1200]
+      ["https://lh3.googleusercontent.com/pw/AP1GczM1234567890ABCDEFGHIJKLMN",1600,1200]
+      ["https://lh3.googleusercontent.com/pw/AP1GczM9876543210ZYXWVUTSRQPONM",1200,900]
+    `;
+    const candidates = extractGooglePhotosUrlsFromHtml(html);
+    expect(candidates).toHaveLength(2);
+    expect(candidates[0].thumbUrl).toContain("=w400-h300-c");
+    expect(candidates[0].downloadUrl).toContain("=w1600-h1200-no");
   });
 });

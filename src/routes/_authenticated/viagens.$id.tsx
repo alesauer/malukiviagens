@@ -21,6 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { useTripCover } from "@/lib/album-cover";
 import { useTripRows } from "@/lib/trip-data";
+import { notifyTripUpdated } from "@/lib/trip-notify";
 import { CATEGORIES, brl, daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
@@ -237,6 +238,7 @@ function TripPage() {
     if (error) { toast.error(error.message); return; }
     qc.invalidateQueries({ queryKey: ["trip", id] });
     setPhotoOpen(false);
+    void notifyTripUpdated(id, v ? "Link do álbum de fotos atualizado" : "Link do álbum de fotos removido");
     toast.success(v ? "Link das fotos salvo" : "Link removido");
   }
 
@@ -326,6 +328,7 @@ function TripPage() {
     setCoverFile(null);
     setSelectedCoverUrl(null);
     setCoverSaving(false);
+    void notifyTripUpdated(id, "Foto de capa da viagem atualizada");
     toast.success("Capa atualizada");
   }
 
@@ -340,6 +343,7 @@ function TripPage() {
     setCoverOpen(false);
     setCoverFile(null);
     setCoverSaving(false);
+    void notifyTripUpdated(id, "Foto de capa da viagem removida");
     toast.success("Capa removida");
   }
 

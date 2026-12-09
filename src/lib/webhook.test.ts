@@ -116,15 +116,26 @@ describe("webhook.functions.ts", () => {
     expect(msg).toContain("Lago Negro");
   });
 
-  it("builds trip updated message", () => {
+  it("builds trip updated message with change summary", () => {
     const msg = buildTripWhatsAppMessage({
       event: "trip_updated",
       trip: sampleTrip,
       familyName: "Família Maluki",
+      changeSummary: "Nova atividade: Lago Negro",
+      notificationSettings: null,
     });
 
     expect(msg).toContain("Atualização de Viagem");
     expect(msg).toContain("foi atualizada");
+
+    const customMsg = buildTripWhatsAppMessage({
+      event: "trip_updated",
+      trip: sampleTrip,
+      familyName: "Família Maluki",
+      changeSummary: "Nova atividade: Lago Negro",
+      notificationSettings: {},
+    });
+    expect(customMsg).toContain("Nova atividade: Lago Negro");
   });
 
   it("validates recipient model with name, email and phone", () => {

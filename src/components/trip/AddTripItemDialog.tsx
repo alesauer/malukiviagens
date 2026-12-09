@@ -32,6 +32,7 @@ import { geocodeToGoogleMapsUrl } from "@/lib/maps-geocode";
 import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { CHECKLIST_CATEGORIES } from "@/lib/checklist-template";
 import { uploadTripDocument } from "@/lib/documents";
+import { notifyTripUpdated } from "@/lib/trip-notify";
 import { DOC_KINDS, EXPENSE_CATEGORIES, fmtLongDay, tripDays } from "@/lib/format";
 import {
   HIDDEN_FROM_ITINERARY_TAG,
@@ -408,6 +409,7 @@ export function AddTripItemDialog({
         });
         if (error) throw error;
         qc.invalidateQueries({ queryKey: ["activities", tripId] });
+        void notifyTripUpdated(tripId, `Nova atividade: ${actForm.title.trim()}`);
         toast.success(
           addToTimeline
             ? isRoute
@@ -490,6 +492,7 @@ export function AddTripItemDialog({
         }
 
         qc.invalidateQueries({ queryKey: ["reservations", tripId] });
+        void notifyTripUpdated(tripId, `Nova reserva: ${resForm.title.trim()}`);
         toast.success(addToTimeline ? "Reserva salva e adicionada à timeline!" : "Reserva salva!");
       } else if (selectedId === "gasto") {
         if (!expForm.description.trim() || !expForm.amount) {
@@ -517,6 +520,7 @@ export function AddTripItemDialog({
             amount,
           );
         }
+        void notifyTripUpdated(tripId, `Novo gasto: ${expForm.description.trim()}`);
         toast.success(addToTimeline ? "Gasto salvo e adicionado à timeline!" : "Gasto registrado!");
       } else if (selectedId === "checklist") {
         if (!chkForm.title.trim()) {
@@ -540,6 +544,7 @@ export function AddTripItemDialog({
             chkForm.owner_name.trim() ? `Responsável: ${chkForm.owner_name.trim()}` : null,
           );
         }
+        void notifyTripUpdated(tripId, `Novo item no checklist: ${chkForm.title.trim()}`);
         toast.success(addToTimeline ? "Item salvo no checklist e na timeline!" : "Item adicionado ao checklist!");
       } else if (selectedId === "documento") {
         if (!docForm.file) {
@@ -559,6 +564,7 @@ export function AddTripItemDialog({
           const docLabel = DOC_KINDS[docForm.kind] ?? docForm.kind;
           await addTimelineReminder(`Documento: ${docForm.file.name}`, `Tipo: ${docLabel}`);
         }
+        void notifyTripUpdated(tripId, `Novo documento: ${docForm.file.name}`);
         toast.success(addToTimeline ? "Documento guardado e adicionado à timeline!" : "Documento guardado!");
       } else if (selectedId === "emergencia") {
         if (!emgForm.name.trim() || !emgForm.phone.trim()) {
@@ -582,6 +588,7 @@ export function AddTripItemDialog({
             `Tel: ${emgForm.phone.trim()}${emgForm.notes.trim() ? ` · ${emgForm.notes.trim()}` : ""}`,
           );
         }
+        void notifyTripUpdated(tripId, `Novo contato de emergência: ${emgForm.name.trim()}`);
         toast.success(addToTimeline ? "Contato salvo e adicionado à timeline!" : "Contato adicionado!");
       }
 

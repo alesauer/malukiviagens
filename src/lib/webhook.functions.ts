@@ -129,6 +129,7 @@ export function buildTripWhatsAppMessage({
   daysLeft,
   destinationTip,
   weatherText,
+  changeSummary,
   notificationSettings,
 }: {
   event: WebhookEventKind;
@@ -139,6 +140,7 @@ export function buildTripWhatsAppMessage({
   daysLeft?: number | undefined;
   destinationTip?: string | undefined;
   weatherText?: string | undefined;
+  changeSummary?: string | undefined;
   notificationSettings?: FamilyNotificationSettings | null | undefined;
 }): string {
   if (notificationSettings) {
@@ -172,6 +174,7 @@ export function buildTripWhatsAppMessage({
       daysLeft,
       destinationTip,
       weatherText,
+      changeSummary,
     });
   }
 
@@ -373,6 +376,7 @@ const DispatchWebhookSchema = z.object({
   tripId: z.string().uuid(),
   event: z.enum(["trip_created", "trip_updated", "trip_reminder", "daily_schedule"]),
   targetDate: z.string().optional(),
+  changeSummary: z.string().max(240).optional(),
 });
 
 function computeTripDaysMetrics(startDate: string, endDate: string): { daysCount?: number; daysLeft?: number } {
@@ -701,6 +705,7 @@ export async function executeTripAlertDispatch(
         daysLeft,
         destinationTip,
         weatherText,
+        changeSummary: data.changeSummary,
         notificationSettings: famNotif,
       });
 
@@ -870,6 +875,7 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         daysLeft,
         destinationTip,
         weatherText,
+        changeSummary: data.changeSummary,
         notificationSettings: famNotif,
       });
 

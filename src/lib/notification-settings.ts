@@ -128,6 +128,7 @@ export function buildPersonalizedWhatsAppMessage({
   daysLeft = 7,
   destinationTip,
   weatherText,
+  changeSummary,
 }: {
   event: "nova_viagem" | "programacao_do_dia" | "lembrete_viagem" | "atualizacao_viagem" | "teste";
   settings: FamilyNotificationSettings;
@@ -152,6 +153,7 @@ export function buildPersonalizedWhatsAppMessage({
   daysLeft?: number | undefined;
   destinationTip?: string | undefined;
   weatherText?: string | undefined;
+  changeSummary?: string | undefined;
 }): string {
   const pad = (d: string) => {
     try {
@@ -343,6 +345,10 @@ export function buildPersonalizedWhatsAppMessage({
     `📍 *Destino:* ${trip.destination || "Não informado"}`,
     `📅 *Período:* ${periodStr}${daysCount}`,
   ];
+
+  if (changeSummary?.trim()) {
+    parts.push(`📝 *Alteração:* ${changeSummary.trim()}`);
+  }
 
   if (suffix) {
     parts.push("", suffix);

@@ -1,7 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { notifyTripUpdated } from "@/lib/trip-notify";
 import type { Database } from "@/integrations/supabase/types";
+
+const TABLE_LABELS: Record<SubTable, string> = {
+  activities: "Atividade",
+  reservations: "Reserva",
+  expenses: "Gasto",
+  checklist_items: "Checklist",
+  emergency_contacts: "Contato de emergência",
+  documents: "Documento",
+};
+
+function extractItemLabel(obj: Record<string, unknown> | undefined): string {
+  if (!obj) return "";
+  const val = obj["title"] ?? obj["description"] ?? obj["name"] ?? obj["file_name"];
+  return typeof val === "string" && val.trim() ? `: ${val.trim()}` : "";
+}
 
 type T = Database["public"]["Tables"];
 export type SubTable = "activities" | "reservations" | "expenses" | "checklist_items" | "emergency_contacts" | "documents";
@@ -33,7 +49,11 @@ export function useTripMutations<K extends SubTable>(table: K, tripId: string, f
         const { error } = await from(table).insert({ ...(row as object), trip_id: tripId, family_id: familyId } as never);
         if (error) throw error;
       },
-      onSuccess: done,
+      onSuccess: (_res, row) => {
+        done();
+        const label = TABLE_LABELS[table];
+        void notifyTripUpdated(tripId, `${label} adicionado(a)${extractItemLabel(row as Record<string, unknown>)}`);
+      },
       onError,
     }),
     update: useMutation({
@@ -41,7 +61,11 @@ export function useTripMutations<K extends SubTable>(table: K, tripId: string, f
         const { error } = await from(table).update(patch as never).eq("id", id);
         if (error) throw error;
       },
-      onSuccess: done,
+      onSuccess: (_res, vars) => {
+        done();
+        const label = TABLE_LABELS[table];
+        void notifyTripUpdated(tripId, `${label} atualizado(a)${extractItemLabel(vars as Record<string, unknown>)}`);
+      },
       onError,
     }),
     remove: useMutation({
@@ -49,7 +73,11 @@ export function useTripMutations<K extends SubTable>(table: K, tripId: string, f
         const { error } = await from(table).delete().eq("id", id);
         if (error) throw error;
       },
-      onSuccess: done,
+      onSuccess: () => {
+        done();
+        const label = TABLE_LABELS[table];
+        void notifyTripUpdated(tripId, `${label} removido(a)`);
+      },
       onError,
     }),
   };

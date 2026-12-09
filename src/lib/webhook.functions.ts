@@ -7,6 +7,7 @@ import { normalizeWhatsApp } from "@/lib/phone";
 import { generateReminderDestinationTip } from "@/lib/ai.functions";
 import { getActivityDocIds } from "@/lib/itinerary-order";
 import { buildShortDocUrl, ensureShortDocLinks } from "@/lib/short-doc-link";
+import { fetchTripWeather, formatDailyWeatherText } from "@/lib/weather";
 import {
   buildPersonalizedWhatsAppMessage,
   mergeNotificationSettings,
@@ -127,6 +128,7 @@ export function buildTripWhatsAppMessage({
   date,
   daysLeft,
   destinationTip,
+  weatherText,
   notificationSettings,
 }: {
   event: WebhookEventKind;
@@ -136,6 +138,7 @@ export function buildTripWhatsAppMessage({
   date?: string | undefined;
   daysLeft?: number | undefined;
   destinationTip?: string | undefined;
+  weatherText?: string | undefined;
   notificationSettings?: FamilyNotificationSettings | null | undefined;
 }): string {
   if (notificationSettings) {
@@ -168,6 +171,7 @@ export function buildTripWhatsAppMessage({
       date,
       daysLeft,
       destinationTip,
+      weatherText,
     });
   }
 
@@ -214,7 +218,8 @@ export function buildTripWhatsAppMessage({
       (trip.destination ? `📍 *Destino:* ${trip.destination}\n\n` : "\n") +
       `*Atividades planejadas:*\n` +
       actsList +
-      `\n\n🌟 Tenham um excelente dia de viagem!`
+      `\n\n🌟 Tenham um excelente dia de viagem!` +
+      (weatherText?.trim() ? `\n\n${weatherText.trim()}` : "")
     );
   }
 
@@ -496,6 +501,23 @@ async function loadDailyActivitiesWithDocs(
   });
 }
 
+async function resolveDailyWeatherText(
+  tripData: WebhookTripData,
+  targetDate: string,
+): Promise<string | undefined> {
+  try {
+    const dest = tripData.destination || tripData.title;
+    const forecast = await fetchTripWeather({
+      destination: dest,
+      startDate: targetDate,
+      endDate: targetDate,
+    });
+    return formatDailyWeatherText(forecast, targetDate);
+  } catch {
+    return undefined;
+  }
+}
+
 async function resolveReminderDestinationTip(
   db: any,
   familyId: string,
@@ -658,10 +680,14 @@ export async function executeTripAlertDispatch(
         days_count: daysCount,
       };
 
-      const destinationTip =
+      const [destinationTip, weatherText] = await Promise.all([
         data.event === "trip_reminder"
-          ? await resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
-          : undefined;
+          ? resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
+          : Promise.resolve(undefined),
+        data.event === "daily_schedule"
+          ? resolveDailyWeatherText(tripData, targetDate)
+          : Promise.resolve(undefined),
+      ]);
 
       // Dados de controle para o n8n
       const control = getControlDataForEvent(data.event);
@@ -674,6 +700,7 @@ export async function executeTripAlertDispatch(
         date: targetDate,
         daysLeft,
         destinationTip,
+        weatherText,
         notificationSettings: famNotif,
       });
 
@@ -823,10 +850,14 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         days_count: daysCount,
       };
 
-      const destinationTip =
+      const [destinationTip, weatherText] = await Promise.all([
         data.event === "trip_reminder"
-          ? await resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
-          : undefined;
+          ? resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
+          : Promise.resolve(undefined),
+        data.event === "daily_schedule"
+          ? resolveDailyWeatherText(tripData, targetDate)
+          : Promise.resolve(undefined),
+      ]);
 
       const famNotif = family.notification_settings as unknown as FamilyNotificationSettings | null;
       const control = getControlDataForEvent(data.event);
@@ -838,6 +869,7 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         date: targetDate,
         daysLeft,
         destinationTip,
+        weatherText,
         notificationSettings: famNotif,
       });
 

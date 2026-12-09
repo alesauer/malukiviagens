@@ -11,6 +11,7 @@ import {
   signShortDocToken,
   verifyShortDocToken,
 } from "./short-doc-link";
+import { formatDailyWeatherText } from "./weather";
 
 describe("notification-settings", () => {
   it("mergeNotificationSettings handles undefined and null gracefully", () => {
@@ -102,6 +103,7 @@ describe("notification-settings", () => {
         },
       ],
       date: "2026-10-02",
+      weatherText: "☀️ *Previsão do tempo (Roma):* Ensolarado, 16°C a 25°C • chuva 10%.",
     });
 
     expect(msg).toContain("Coliseu");
@@ -111,6 +113,39 @@ describe("notification-settings", () => {
     expect(msg).toContain("📎 *Documentos das atividades:*");
     expect(msg).toContain("• Ingresso Coliseu (Coliseu): http://viagens.gooses.cc/d/123?k=abc.def123456789");
     expect(msg.indexOf("📎 *Documentos das atividades:*")).toBeGreaterThan(msg.indexOf("Fórum Romano"));
+    expect(msg.trimEnd().endsWith("☀️ *Previsão do tempo (Roma):* Ensolarado, 16°C a 25°C • chuva 10%.")).toBe(true);
+  });
+
+  it("formats daily weather text for WhatsApp messages", () => {
+    const line = formatDailyWeatherText(
+      {
+        locationName: "Gramado",
+        isForecast: true,
+        summary: {
+          avgMax: 21,
+          avgMin: 11,
+          mainCondition: "Parcialmente nublado",
+          mainIcon: "CloudSun",
+          rainProbabilityMax: 20,
+          totalRainMm: 0,
+          description: "",
+        },
+        days: [
+          {
+            date: "2026-12-09",
+            maxTemp: 21.4,
+            minTemp: 10.6,
+            weatherCode: 2,
+            condition: "Parcialmente nublado",
+            iconName: "CloudSun",
+            rainProbability: 20,
+          },
+        ],
+      },
+      "2026-12-09",
+    );
+
+    expect(line).toBe("⛅ *Previsão do tempo (Gramado):* Parcialmente nublado, 11°C a 21°C • chuva 20%.");
   });
 
   it("generates and verifies short signed document URLs", () => {

@@ -57,6 +57,36 @@ export function mapWmoCode(code: number): {
   return { condition: "Instável", iconName: "CloudSun" };
 }
 
+const WEATHER_EMOJI_MAP: Record<WeatherDay["iconName"], string> = {
+  Sun: "☀️",
+  CloudSun: "⛅",
+  Cloud: "☁️",
+  CloudFog: "🌫️",
+  CloudDrizzle: "🌦️",
+  CloudRain: "🌧️",
+  Snowflake: "❄️",
+  CloudLightning: "⛈️",
+};
+
+/**
+ * Formata uma linha resumida com a previsão do tempo do dia para mensagens de WhatsApp.
+ */
+export function formatDailyWeatherText(
+  forecast: TripWeatherForecast | null | undefined,
+  targetDate: string,
+): string | undefined {
+  if (!forecast || forecast.days.length === 0) return undefined;
+  const day = forecast.days.find((d) => d.date === targetDate) ?? forecast.days[0];
+  if (!day) return undefined;
+
+  const emoji = WEATHER_EMOJI_MAP[day.iconName] || "🌤️";
+  const rainPart =
+    day.rainProbability !== undefined ? ` • chuva ${day.rainProbability}%` : "";
+  const label = forecast.isForecast ? "Previsão do tempo" : "Clima esperado";
+
+  return `${emoji} *${label} (${forecast.locationName}):* ${day.condition}, ${Math.round(day.minTemp)}°C a ${Math.round(day.maxTemp)}°C${rainPart}.`;
+}
+
 /**
  * Limpa o nome da localidade removendo emojis, prefixos de viagens e pontuações desnecessárias.
  */

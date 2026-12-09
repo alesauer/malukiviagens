@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Calendar, Check, Copy, KeyRound, Mail, MapPin, MessageSquare, Phone, Plane, Search, ShieldCheck, User, UserPlus } from "lucide-react";
@@ -28,6 +28,11 @@ interface AddFamilyMemberModalProps {
   familyId: string;
   familyName: string;
   webhookEnabled: boolean;
+  initialContact?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+  } | null;
   onAdded?: () => void;
 }
 
@@ -37,6 +42,7 @@ export function AddFamilyMemberModal({
   familyId,
   familyName,
   webhookEnabled,
+  initialContact,
   onAdded,
 }: AddFamilyMemberModalProps) {
   const qc = useQueryClient();
@@ -58,6 +64,14 @@ export function AddFamilyMemberModal({
     whatsappSent: boolean;
     whatsappError: string | null;
   } | null>(null);
+
+  useEffect(() => {
+    if (open && initialContact) {
+      setName(initialContact.name ?? "");
+      setEmail(initialContact.email ?? "");
+      setPhone(initialContact.phone ?? "");
+    }
+  }, [open, initialContact]);
 
   const { data: trips = [], isLoading: tripsLoading } = useQuery({
     queryKey: ["family_trips_for_access", familyId],

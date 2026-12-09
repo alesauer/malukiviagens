@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildFamilyInviteContent,
+  filterFamilyContacts,
+  findContactByPhone,
+  normalizeFamilyContacts,
+  type FamilyContact,
+} from "./family-contacts";
+
+const SAMPLE_CONTACTS: FamilyContact[] = [
+  {
+    id: "c1",
+    name: "Ana Paula",
+    email: "ana@exemplo.com",
+    phone: "(11) 99888-7766",
+    relationship: "Irmã",
+    notes: "",
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "c2",
+    name: "Carlos Silva",
+    email: "carlos@exemplo.com",
+    phone: "(21) 98765-4321",
+    relationship: "Tio",
+    notes: "Rio",
+    createdAt: "2026-01-02T00:00:00Z",
+    updatedAt: "2026-01-02T00:00:00Z",
+  },
+];
+
+describe("family-contacts", () => {
+  it("normalizes and sorts contacts alphabetically", () => {
+    const normalized = normalizeFamilyContacts([SAMPLE_CONTACTS[1], SAMPLE_CONTACTS[0], { invalid: true }]);
+    expect(normalized).toHaveLength(2);
+    expect(normalized[0].name).toBe("Ana Paula");
+    expect(normalized[1].name).toBe("Carlos Silva");
+  });
+
+  it("matches contact by phone regardless of mask or country code", () => {
+    expect(findContactByPhone(SAMPLE_CONTACTS, "11998887766")?.id).toBe("c1");
+    expect(findContactByPhone(SAMPLE_CONTACTS, "+55 21 98765-4321")?.id).toBe("c2");
+    expect(findContactByPhone(SAMPLE_CONTACTS, "999990000")).toBeNull();
+  });
+
+  it("filters contacts by name, email, relationship or phone digits", () => {
+    expect(filterFamilyContacts(SAMPLE_CONTACTS, "irmã")).toHaveLength(1);
+    expect(filterFamilyContacts(SAMPLE_CONTACTS, "98765")).toHaveLength(1);
+    expect(filterFamilyContacts(SAMPLE_CONTACTS, "carlos@")).toHaveLength(1);
+    expect(filterFamilyContacts(SAMPLE_CONTACTS, "")).toHaveLength(2);
+  });
+
+  it("builds invite content and mailto URL containing the family invite code", () => {
+    const result = buildFamilyInviteContent({
+      familyName: "Família Maluki",
+      inviteCode: "MLK-1234",
+      appUrl: "https://viagens.gooses.cc/",
+      recipientName: "Ana",
+      recipientEmail: "ana@exemplo.com",
+    });
+
+    expect(result.subject).toContain("Família Maluki");
+    expect(result.textBody).toContain("MLK-1234");
+    expect(result.textBody).toContain("https://viagens.gooses.cc/auth");
+    expect(result.mailtoUrl).toContain("mailto:ana%40exemplo.com");
+  });
+});

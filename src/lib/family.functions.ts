@@ -5,6 +5,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { dispatchWhatsAppViaConfig } from "@/lib/evolution";
 import { getServiceSupabase } from "@/lib/supabase-service";
 import { normalizeWhatsApp } from "@/lib/phone";
+import {
+  FamilyContactsListSchema,
+  buildFamilyInviteContent,
+  findContactByPhone,
+  normalizeFamilyContacts,
+} from "@/lib/family-contacts";
+import type { Json } from "@/integrations/supabase/types";
 
 const AddMemberSchema = z.object({
   familyId: z.string().uuid(),
@@ -385,5 +392,205 @@ export const removeFamilyMember = createServerFn({ method: "POST" })
     if (delErr) throw new Error(delErr.message);
 
     return { ok: true };
+  });
+
+const SaveFamilyContactsSchema = z.object({
+  familyId: z.string().uuid(),
+  contacts: FamilyContactsListSchema,
+});
+
+/**
+ * Salva a agenda de contatos da família em notification_settings.contacts.
+ */
+export const saveFamilyContacts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => SaveFamilyContactsSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const callerId = context.claims?.sub as string | undefined;
+    if (!callerId) throw new Error("Usuário não autenticado.");
+
+    const serviceDb = getServiceSupabase();
+    const { data: membership } = await serviceDb
+      .from("family_members")
+      .select("role")
+      .eq("family_id", data.familyId)
+      .eq("user_id", callerId)
+      .maybeSingle();
+
+    if (!membership) {
+      throw new Error("Você não pertence a esta família.");
+    }
+
+    const { data: fam, error: famErr } = await serviceDb
+      .from("families")
+      .select("notification_settings")
+      .eq("id", data.familyId)
+      .single();
+
+    if (famErr) throw new Error("Não foi possível carregar os dados da família.");
+
+    const currentSettings =
+      fam?.notification_settings && typeof fam.notification_settings === "object"
+        ? (fam.notification_settings as Record<string, unknown>)
+        : {};
+
+    const nextSettings = {
+      ...currentSettings,
+      contacts: data.contacts,
+    } as unknown as Json;
+
+    const { error: updateErr } = await serviceDb
+      .from("families")
+      .update({ notification_settings: nextSettings })
+      .eq("id", data.familyId);
+
+    if (updateErr) throw new Error("Erro ao salvar contatos da família.");
+
+    return normalizeFamilyContacts(data.contacts);
+  });
+
+const SendFamilyInviteSchema = z.object({
+  familyId: z.string().uuid(),
+  phone: z.string().trim().optional().default(""),
+  email: z.string().trim().optional().default(""),
+  name: z.string().trim().optional().default(""),
+});
+
+/**
+ * Envia convite da família com o código para o e-mail informado (ou encontrado pelo celular)
+ * e, quando configurado, também dispara mensagem de convite via WhatsApp.
+ */
+export const sendFamilyInvite = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => SendFamilyInviteSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const callerId = context.claims?.sub as string | undefined;
+    if (!callerId) throw new Error("Usuário não autenticado.");
+
+    const serviceDb = getServiceSupabase();
+    const { data: membership } = await serviceDb
+      .from("family_members")
+      .select("role")
+      .eq("family_id", data.familyId)
+      .eq("user_id", callerId)
+      .maybeSingle();
+
+    if (!membership) {
+      throw new Error("Você não pertence a esta família.");
+    }
+
+    const { data: fam, error: famErr } = await serviceDb
+      .from("families")
+      .select("id, name, invite_code, webhook_enabled, webhook_url, notification_settings")
+      .eq("id", data.familyId)
+      .single();
+
+    if (famErr || !fam) {
+      throw new Error("Família não encontrada.");
+    }
+
+    const ns =
+      fam.notification_settings && typeof fam.notification_settings === "object"
+        ? (fam.notification_settings as Record<string, unknown>)
+        : {};
+    const contacts = normalizeFamilyContacts(ns["contacts"]);
+    const matchedContact = data.phone ? findContactByPhone(contacts, data.phone) : null;
+
+    const resolvedEmail = (data.email || matchedContact?.email || "").trim().toLowerCase();
+    const resolvedName = (data.name || matchedContact?.name || "").trim();
+    const normalizedPhone = normalizeWhatsApp(data.phone || matchedContact?.phone || "");
+
+    if (!resolvedEmail) {
+      throw new Error("Informe o e-mail de destino (ou selecione um celular de contato que já tenha e-mail).");
+    }
+
+    const emailCheck = z.string().email().safeParse(resolvedEmail);
+    if (!emailCheck.success) {
+      throw new Error("Informe um endereço de e-mail válido.");
+    }
+
+    const appUrl = (process.env["SITE_URL"] || "https://viagens.gooses.cc").replace(/\/+$/, "");
+    const { subject, textBody, mailtoUrl } = buildFamilyInviteContent({
+      familyName: fam.name,
+      inviteCode: fam.invite_code,
+      appUrl,
+      recipientName: resolvedName,
+      recipientEmail: resolvedEmail,
+    });
+
+    let emailSent = false;
+    let emailMethod: "resend" | "supabase" | "manual" = "manual";
+
+    const resendKey = process.env["RESEND_API_KEY"];
+    if (resendKey) {
+      try {
+        const res = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from: process.env["RESEND_FROM"] || "Maluki Viagens <onboarding@resend.dev>",
+            to: [resolvedEmail],
+            subject,
+            text: textBody,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.ok) {
+          emailSent = true;
+          emailMethod = "resend";
+        }
+      } catch (err) {
+        console.warn("[FamilyInvite] Falha ao enviar via Resend:", err);
+      }
+    }
+
+    if (!emailSent) {
+      try {
+        const { error: inviteErr } = await serviceDb.auth.admin.inviteUserByEmail(resolvedEmail, {
+          data: {
+            family_invite_code: fam.invite_code,
+            family_name: fam.name,
+            invited_phone: normalizedPhone || undefined,
+          },
+          redirectTo: `${appUrl}/auth`,
+        });
+        if (!inviteErr) {
+          emailSent = true;
+          emailMethod = "supabase";
+        }
+      } catch (err) {
+        console.warn("[FamilyInvite] inviteUserByEmail indisponível:", err);
+      }
+    }
+
+    let whatsappSent = false;
+    if (normalizedPhone && fam.webhook_enabled && fam.webhook_url) {
+      const evoResult = await dispatchWhatsAppViaConfig({
+        webhookUrl: fam.webhook_url,
+        notificationSettings: fam.notification_settings,
+        phone: normalizedPhone,
+        text: textBody,
+      });
+      whatsappSent = evoResult.ok;
+    }
+
+    const whatsappShareUrl = normalizedPhone
+      ? `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(textBody)}`
+      : `https://wa.me/?text=${encodeURIComponent(textBody)}`;
+
+    return {
+      ok: true,
+      resolvedEmail,
+      resolvedName,
+      inviteCode: fam.invite_code,
+      emailSent,
+      emailMethod,
+      whatsappSent,
+      mailtoUrl,
+      whatsappShareUrl,
+    };
   });
 

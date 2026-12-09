@@ -1,14 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Crown, Plane, CheckCircle2, ShieldCheck, Users, MessageSquare, Mail, Phone, Pencil, UserPlus, Trash2 } from "lucide-react";
+import { Copy, Crown, Plane, CheckCircle2, Loader2, MessageSquare, Mail, Phone, Pencil, Send, UserPlus, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
-import { removeFamilyMember } from "@/lib/family.functions";
+import { removeFamilyMember, sendFamilyInvite } from "@/lib/family.functions";
+import { findContactByPhone, normalizeFamilyContacts, type FamilyContact } from "@/lib/family-contacts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
@@ -23,6 +25,7 @@ import {
 import { MemberTripAccessModal, type MemberAccessData } from "@/components/family/MemberTripAccessModal";
 import { EditMemberContactModal, type MemberContactData } from "@/components/family/EditMemberContactModal";
 import { AddFamilyMemberModal } from "@/components/family/AddFamilyMemberModal";
+import { FamilyContactsSection } from "@/components/family/FamilyContactsSection";
 import { formatPhoneDisplay } from "@/lib/phone";
 
 export const Route = createFileRoute("/_authenticated/familia")({
@@ -49,9 +52,29 @@ function FamilyPage() {
   const [selectedContact, setSelectedContact] = useState<MemberContactData | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [initialMemberContact, setInitialMemberContact] = useState<{
+    name?: string;
+    email?: string;
+    phone?: string;
+  } | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<{ userId: string; name: string; isSelf: boolean } | null>(null);
   const [removing, setRemoving] = useState(false);
   const runRemoveMember = useServerFn(removeFamilyMember);
+  const runSendInvite = useServerFn(sendFamilyInvite);
+
+  // Estados do formulário "Enviar convite"
+  const inviteSectionRef = useRef<HTMLElement | null>(null);
+  const [invitePhone, setInvitePhone] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteName, setInviteName] = useState("");
+  const [sendingInvite, setSendingInvite] = useState(false);
+  const [lastInviteResult, setLastInviteResult] = useState<{
+    resolvedEmail: string;
+    emailSent: boolean;
+    whatsappSent: boolean;
+    mailtoUrl: string;
+    whatsappShareUrl: string;
+  } | null>(null);
 
   const { data: members = [] } = useQuery({
     queryKey: ["members", family?.id],
@@ -80,7 +103,75 @@ function FamilyPage() {
     },
   });
 
+  const contacts = useMemo(() => {
+    const ns = (family?.notification_settings as Record<string, unknown> | null) ?? null;
+    return normalizeFamilyContacts(ns?.["contacts"]);
+  }, [family]);
+
+  const memberEmails = useMemo(
+    () =>
+      new Set(
+        members
+          .map((m) => m.email?.toLowerCase())
+          .filter((e): e is string => Boolean(e)),
+      ),
+    [members],
+  );
+
   if (!family) return null;
+
+  function handleInvitePhoneChange(raw: string) {
+    const digits = raw.replace(/\D/g, "");
+    let formatted = raw;
+    if (digits.length <= 11 && !raw.startsWith("+")) {
+      if (digits.length > 6) {
+        formatted = `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+      } else if (digits.length > 2) {
+        formatted = `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+      } else if (digits.length > 0) {
+        formatted = `(${digits}`;
+      }
+    }
+    setInvitePhone(formatted);
+
+    const matched = findContactByPhone(contacts, formatted);
+    if (matched) {
+      if (matched.email && !inviteEmail.trim()) setInviteEmail(matched.email);
+      if (matched.name && !inviteName.trim()) setInviteName(matched.name);
+    }
+  }
+
+  async function handleSendInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setSendingInvite(true);
+    setLastInviteResult(null);
+    try {
+      const res = await runSendInvite({
+        data: {
+          familyId: family!.id,
+          phone: invitePhone,
+          email: inviteEmail,
+          name: inviteName,
+        },
+      });
+      setLastInviteResult(res);
+      if (res.emailSent) {
+        toast.success(
+          res.whatsappSent
+            ? `Convite enviado para ${res.resolvedEmail} e WhatsApp com o código!`
+            : `Convite enviado para ${res.resolvedEmail} com o código!`,
+        );
+      } else {
+        toast.info(
+          `SMTP não configurado no servidor. Use o botão abaixo para enviar o convite para ${res.resolvedEmail}.`,
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao enviar convite.");
+    } finally {
+      setSendingInvite(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-8">
@@ -114,27 +205,124 @@ function FamilyPage() {
       )}
 
       {/* Convidar Alguém */}
-      <section className="rounded-2xl border bg-card p-4 sm:p-6 shadow-soft">
-        <h2 className="text-xl font-semibold">Convidar alguém</h2>
-        <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-          Envie este código. A pessoa pode informá-lo ao criar a conta para entrar na sua família.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <span className="max-w-full break-all rounded-xl bg-secondary px-4 py-2.5 sm:py-3 font-display text-xl sm:text-3xl font-semibold">
-            {family.invite_code}
-          </span>
-          <Button
-            variant="outline"
-            className="rounded-xl"
-            onClick={() => {
-              navigator.clipboard.writeText(family.invite_code);
-              toast.success("Código copiado");
-            }}
-          >
-            <Copy className="size-4 mr-1.5" /> Copiar
-          </Button>
+      <section ref={inviteSectionRef} className="rounded-2xl border bg-card p-4 sm:p-6 shadow-soft space-y-5">
+        <div>
+          <h2 className="text-xl font-semibold">Convidar alguém</h2>
+          <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
+            Copie o código ou envie o convite diretamente: informe o celular da pessoa (puxa o e-mail da agenda automaticamente se salvo) e o e-mail de destino.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <span className="max-w-full break-all rounded-xl bg-secondary px-4 py-2.5 sm:py-3 font-display text-xl sm:text-3xl font-semibold">
+              {family.invite_code}
+            </span>
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              onClick={() => {
+                navigator.clipboard.writeText(family.invite_code);
+                toast.success("Código copiado");
+              }}
+            >
+              <Copy className="size-4 mr-1.5" /> Copiar
+            </Button>
+          </div>
         </div>
+
+        <form onSubmit={handleSendInvite} className="space-y-3 border-t border-border/60 pt-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-foreground">Enviar convite</h3>
+            {findContactByPhone(contacts, invitePhone) && (
+              <Badge variant="secondary" className="text-[11px]">
+                Contato encontrado na agenda
+              </Badge>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <Label htmlFor="invite-phone" className="text-xs">Celular</Label>
+              <Input
+                id="invite-phone"
+                value={invitePhone}
+                onChange={(e) => handleInvitePhoneChange(e.target.value)}
+                placeholder="(11) 99999-9999"
+                className="rounded-xl"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="invite-email" className="text-xs">E-mail de destino *</Label>
+              <Input
+                id="invite-email"
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="pessoa@exemplo.com"
+                required
+                className="rounded-xl"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="invite-name" className="text-xs">Nome (opcional)</Label>
+              <Input
+                id="invite-name"
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
+                placeholder="Ex: João"
+                className="rounded-xl"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button type="submit" disabled={sendingInvite} className="rounded-xl gap-1.5">
+              {sendingInvite ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+              {sendingInvite ? "Enviando convite..." : "Enviar convite"}
+            </Button>
+
+            {lastInviteResult && !lastInviteResult.emailSent && (
+              <>
+                <Button asChild type="button" variant="outline" className="rounded-xl gap-1.5">
+                  <a href={lastInviteResult.mailtoUrl}>
+                    <Mail className="size-4 text-primary" />
+                    Abrir no app de E-mail
+                  </a>
+                </Button>
+                <Button asChild type="button" variant="outline" className="rounded-xl gap-1.5">
+                  <a href={lastInviteResult.whatsappShareUrl} target="_blank" rel="noreferrer">
+                    <MessageSquare className="size-4 text-emerald-600" />
+                    Enviar no WhatsApp
+                  </a>
+                </Button>
+              </>
+            )}
+          </div>
+        </form>
       </section>
+
+      {/* Agenda de Contatos (CRUD + Adicionar à Família) */}
+      <FamilyContactsSection
+        familyId={family.id}
+        contacts={contacts}
+        memberEmails={memberEmails}
+        isAdmin={family.role === "admin"}
+        onAddAsMember={(contact: FamilyContact) => {
+          setInitialMemberContact({
+            name: contact.name,
+            email: contact.email,
+            phone: contact.phone,
+          });
+          setAddMemberOpen(true);
+        }}
+        onPrefillInvite={(contact: FamilyContact) => {
+          setInvitePhone(contact.phone);
+          setInviteEmail(contact.email);
+          setInviteName(contact.name);
+          setLastInviteResult(null);
+          inviteSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }}
+      />
 
       {/* Card de Destaque: Notificações de Viagens por WhatsApp */}
       <section className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-4 sm:p-5 shadow-xs">
@@ -193,7 +381,10 @@ function FamilyPage() {
                 type="button"
                 size="sm"
                 className="rounded-full gap-1.5 h-8 text-xs"
-                onClick={() => setAddMemberOpen(true)}
+                onClick={() => {
+                  setInitialMemberContact(null);
+                  setAddMemberOpen(true);
+                }}
               >
                 <UserPlus className="size-3.5" />
                 <span>Novo membro</span>
@@ -377,10 +568,14 @@ function FamilyPage() {
       {/* Modal para adicionar novo membro com alerta WhatsApp */}
       <AddFamilyMemberModal
         open={addMemberOpen}
-        onOpenChange={setAddMemberOpen}
+        onOpenChange={(next) => {
+          setAddMemberOpen(next);
+          if (!next) setInitialMemberContact(null);
+        }}
         familyId={family.id}
         familyName={family.name}
         webhookEnabled={Boolean(family.webhook_enabled && family.webhook_url)}
+        initialContact={initialMemberContact}
         onAdded={() => {
           qc.invalidateQueries({ queryKey: ["members", family.id] });
           qc.invalidateQueries({ queryKey: ["family"] });

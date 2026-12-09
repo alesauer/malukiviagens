@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getServiceSupabase } from "@/lib/supabase-service";
 import { mergeNotificationSettings, type FamilyNotificationSettings } from "@/lib/notification-settings";
+import { normalizePushConfig } from "@/lib/push-payload";
 import { executeTripAlertDispatch } from "@/lib/webhook.functions";
 
 export interface AutomatedAlertsResult {
@@ -75,12 +76,10 @@ export async function processAllAutomatedAlerts(
   };
 
   try {
-    // 1. Busca famílias com webhook habilitado
+    // 1. Busca famílias com webhook ou push habilitado
     let query = clientDb
       .from("families")
-      .select("id, name, webhook_url, webhook_enabled, webhook_events, notification_settings")
-      .eq("webhook_enabled", true)
-      .not("webhook_url", "is", null);
+      .select("id, name, webhook_url, webhook_enabled, webhook_events, notification_settings");
 
     if (filterFamilyId) {
       query = query.eq("id", filterFamilyId);
@@ -91,17 +90,20 @@ export async function processAllAutomatedAlerts(
     if (famErr) {
       result.ok = false;
       result.errors.push(`Erro ao consultar famílias: ${famErr.message}`);
-      result.message = "Falha ao consultar famílias com webhook habilitado.";
+      result.message = "Falha ao consultar famílias.";
       return result;
     }
 
     if (!families || families.length === 0) {
-      result.message = "Nenhuma família com webhook ativo configurado no momento.";
+      result.message = "Nenhuma família cadastrada no momento.";
       return result;
     }
 
     for (const family of families) {
-      if (!family.webhook_url?.trim()) continue;
+      const whatsappActive = Boolean(family.webhook_enabled && family.webhook_url?.trim());
+      const pushCfg = normalizePushConfig(family.notification_settings);
+      const pushActive = pushCfg.enabled && pushCfg.subscriptions.length > 0;
+      if (!whatsappActive && !pushActive) continue;
 
       const settings: FamilyNotificationSettings = mergeNotificationSettings(
         family.notification_settings as any

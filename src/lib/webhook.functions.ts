@@ -8,6 +8,8 @@ import { generateReminderDestinationTip } from "@/lib/ai.functions";
 import { getActivityDocIds } from "@/lib/itinerary-order";
 import { buildShortDocUrl, ensureShortDocLinks } from "@/lib/short-doc-link";
 import { fetchTripWeather, formatDailyWeatherText } from "@/lib/weather";
+import { buildPushNotificationPayload, normalizePushConfig } from "@/lib/push-payload";
+import { sendPushToFamilyMembers } from "@/lib/push.server";
 import {
   buildPersonalizedWhatsAppMessage,
   mergeNotificationSettings,
@@ -588,9 +590,13 @@ export async function executeTripAlertDispatch(
         return { ok: false, message: `Família não encontrada: ${famErr?.message || "Registro não localizado"}` };
       }
 
-      if (!family.webhook_enabled || !family.webhook_url?.trim()) {
-        console.log(`[Webhook] Webhook desabilitado para a família ${family.name} (${family.id})`);
-        return { ok: false, message: "Webhook desabilitado para esta família." };
+      const whatsappActive = Boolean(family.webhook_enabled && family.webhook_url?.trim());
+      const pushCfg = normalizePushConfig(family.notification_settings);
+      const pushActive = pushCfg.enabled && pushCfg.subscriptions.length > 0;
+
+      if (!whatsappActive && !pushActive) {
+        console.log(`[Alertas] WhatsApp e Push desabilitados para a família ${family.name} (${family.id})`);
+        return { ok: false, message: "WhatsApp e Push desabilitados para esta família." };
       }
 
       // 3. Validação das preferências de alertas da família
@@ -732,23 +738,54 @@ export async function executeTripAlertDispatch(
         ...(data.event === "daily_schedule" ? { target_date: targetDate } : {}),
       };
 
-      console.log(`[WhatsApp] Enviando evento "${data.event}" via "${family.webhook_url}" para ${recipients.length} destinatário(s).`);
+      let whatsappOk = false;
+      let whatsappStatus = 0;
+      let whatsappMsg = "";
 
-      const dispatchResult = await dispatchWhatsAppViaConfig({
-        url: family.webhook_url.trim(),
-        secret: family.webhook_secret,
-        recipients,
-        text: formattedMessage,
-        fallbackPayload: payload,
-        timeoutMs: 10000,
-      });
+      if (whatsappActive && family.webhook_url) {
+        console.log(`[WhatsApp] Enviando evento "${data.event}" via "${family.webhook_url}" para ${recipients.length} destinatário(s).`);
 
-      console.log(`[WhatsApp] Resultado (${dispatchResult.provider}, HTTP ${dispatchResult.status}):`, dispatchResult.message);
+        const dispatchResult = await dispatchWhatsAppViaConfig({
+          url: family.webhook_url.trim(),
+          secret: family.webhook_secret,
+          recipients,
+          text: formattedMessage,
+          fallbackPayload: payload,
+          timeoutMs: 10000,
+        });
 
+        console.log(`[WhatsApp] Resultado (${dispatchResult.provider}, HTTP ${dispatchResult.status}):`, dispatchResult.message);
+        whatsappOk = dispatchResult.ok;
+        whatsappStatus = dispatchResult.status;
+        whatsappMsg = dispatchResult.message;
+      }
+
+      let pushOk = false;
+      let pushMsg = "";
+      if (pushActive) {
+        const pushRes = await sendPushToFamilyMembers({
+          db,
+          familyId: family.id,
+          rawNotificationSettings: family.notification_settings,
+          allowedUserIds,
+          payload: buildPushNotificationPayload({
+            event: data.event,
+            tripId: trip.id,
+            tripTitle: trip.title,
+            destination: trip.main_destination || undefined,
+            formattedMessage,
+          }),
+        });
+        pushOk = pushRes.ok;
+        pushMsg = pushRes.message;
+        console.log(`[Push] Resultado:`, pushRes.message);
+      }
+
+      const combinedMsg = [whatsappMsg, pushMsg].filter(Boolean).join(" | ") || "Alerta processado.";
       return {
-        ok: dispatchResult.ok,
-        status: dispatchResult.status,
-        message: dispatchResult.message,
+        ok: whatsappOk || pushOk,
+        status: whatsappStatus || (pushOk ? 200 : 0),
+        message: combinedMsg,
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Erro desconhecido";

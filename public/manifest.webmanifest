@@ -1,0 +1,31 @@
+{
+  "name": "Maluki Viagens",
+  "short_name": "Maluki",
+  "description": "Planejamento de viagens em família: roteiros, reservas, gastos e documentos.",
+  "start_url": "/viagens",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fbf8f3",
+  "theme_color": "#0d5c63",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -52,6 +52,7 @@ import {
   type FamilyNotificationSettings,
 } from "@/lib/notification-settings";
 import type { Family } from "@/lib/family";
+import { PushNotificationCard } from "@/components/settings/PushNotificationCard";
 import { cn } from "@/lib/utils";
 
 interface NotificationAlertsSettingsProps {
@@ -484,6 +485,8 @@ export function NotificationAlertsSettings({
               }
             />
           </div>
+
+          <PushNotificationCard isAdmin />
 
           {/* Accordion dos Alertas (Progressive Disclosure) */}
           <Card className="rounded-3xl border-border/70 shadow-soft overflow-hidden">

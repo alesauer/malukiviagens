@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, Images, Loader2, MapPin, Plus, Plane, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, ChevronDown, ChevronUp, Images, Loader2, MapPin, Plus, Plane, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { CATEGORIES, brl, daysUntil, fmtDate, tripLength, tripPhase } from "@/lib/format";
@@ -283,6 +283,13 @@ function EmptyState() {
   );
 }
 
+type TripCreationMode = "choose" | "planned" | "past";
+
+function localTodayIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 function NewTripDialog() {
   const { data: family } = useFamily();
   const qc = useQueryClient();
@@ -291,6 +298,10 @@ function NewTripDialog() {
   const searchCoversFn = useServerFn(searchTripCoverSuggestions);
   const uploadCoverFn = useServerFn(uploadTripCoverFromUrl);
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<TripCreationMode>("choose");
+  const [showPastExtras, setShowPastExtras] = useState(false);
+  const [notifyFamilyOnPast, setNotifyFamilyOnPast] = useState(false);
+  const [titleTouched, setTitleTouched] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverSuggestions, setCoverSuggestions] = useState<CoverSuggestion[]>([]);
   const [coversLoading, setCoversLoading] = useState(false);
@@ -306,6 +317,29 @@ function NewTripDialog() {
     photos_url: "",
   });
   const [destinations, setDestinations] = useState<TripDestinationDraft[]>(() => [createEmptyDestination()]);
+
+  const todayIso = localTodayIso();
+
+  function resetForm(nextMode: TripCreationMode = "choose") {
+    setCoverFile(null);
+    setSelectedCoverUrl(null);
+    setCoverSuggestions([]);
+    setForm({
+      title: "",
+      start_date: "",
+      end_date: "",
+      category: "ferias",
+      budget: "",
+      description: "",
+      photos_url: "",
+    });
+    setDestinations([createEmptyDestination()]);
+    setTitleTouched(false);
+    setShowPastExtras(false);
+    setNotifyFamilyOnPast(false);
+    setAutoChecklist(nextMode !== "past");
+    setMode(nextMode);
+  }
 
   const combinedDestinations = formatDestinationsSummary(destinations);
   const firstDestination = destinations.find((d) => d.name.trim())?.name.trim() || "";
@@ -380,9 +414,15 @@ function NewTripDialog() {
   }
 
   const create = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (opts?: { keepOpen?: boolean }) => {
       if (!family) throw new Error("Família não carregada");
+      const currentMode = mode === "past" ? "past" : "planned";
+      if (!form.title.trim()) throw new Error("Informe o nome ou local da viagem");
+      if (!form.start_date || !form.end_date) throw new Error("Informe as datas de ida e volta");
       if (form.end_date < form.start_date) throw new Error("A volta precisa ser depois da ida");
+      if (currentMode === "past" && form.end_date > todayIso) {
+        throw new Error("Para viagens já realizadas, a data de volta não pode ser futura.");
+      }
       for (const d of destinations) {
         if (d.start_date && d.end_date && d.end_date < d.start_date) {
           throw new Error(`No destino "${d.name || "sem nome"}", a saída precisa ser depois da chegada`);
@@ -409,7 +449,7 @@ function NewTripDialog() {
       const { data, error } = await supabase
         .from("trips")
         .insert({
-          title: form.title,
+          title: form.title.trim(),
           main_destination: mainDestinationValue,
           start_date: form.start_date,
           end_date: form.end_date,
@@ -434,11 +474,12 @@ function NewTripDialog() {
         }
       }
 
-      // Gerar automaticamente o checklist de preparativos e malas se habilitado
-      if (autoChecklist) {
+      // Gerar automaticamente o checklist de preparativos e malas apenas em viagens programadas
+      const generatedChecklist = currentMode === "planned" && autoChecklist;
+      if (generatedChecklist) {
         try {
           await createDefaultTripChecklist(data.id, family.id, {
-            title: form.title,
+            title: form.title.trim(),
             destination: mainDestinationValue || "",
             category: form.category,
           });
@@ -447,58 +488,422 @@ function NewTripDialog() {
         }
       }
 
-      return data.id;
+      return {
+        id: data.id,
+        keepOpen: Boolean(opts?.keepOpen),
+        wasPast: currentMode === "past",
+        generatedChecklist,
+        shouldNotify: currentMode === "planned" || notifyFamilyOnPast,
+      };
     },
-    onSuccess: async (id) => {
+    onSuccess: async ({ id, keepOpen, wasPast, generatedChecklist, shouldNotify }) => {
       qc.invalidateQueries({ queryKey: ["trips"] });
-      setOpen(false);
-      setCoverFile(null);
-      setSelectedCoverUrl(null);
-      setCoverSuggestions([]);
-      setForm({
-        title: "",
-        start_date: "",
-        end_date: "",
-        category: "ferias",
-        budget: "",
-        description: "",
-        photos_url: "",
-      });
-      setDestinations([createEmptyDestination()]);
 
-      // Dispara webhook se a família tiver webhook configurado
-      try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData.session?.access_token;
-        const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-        const webhookRes = await dispatchWebhook({ data: { tripId: id, event: "trip_created" }, headers });
-        console.log("[Webhook trip_created] Resposta:", webhookRes);
-      } catch (err) {
-        console.warn("Aviso ao disparar webhook de nova viagem:", err);
+      if (shouldNotify) {
+        // Dispara webhook se a família tiver webhook configurado
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData.session?.access_token;
+          const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+          const webhookRes = await dispatchWebhook({ data: { tripId: id, event: "trip_created" }, headers });
+          console.log("[Webhook trip_created] Resposta:", webhookRes);
+        } catch (err) {
+          console.warn("Aviso ao disparar webhook de nova viagem:", err);
+        }
       }
 
-      toast.success(autoChecklist ? "Viagem criada com checklist e malas!" : "Viagem criada!");
+      if (keepOpen) {
+        resetForm("past");
+        toast.success("Viagem realizada registrada! Pode cadastrar a próxima.");
+        return;
+      }
+
+      resetForm("choose");
+      setOpen(false);
+      toast.success(
+        generatedChecklist
+          ? "Viagem criada com checklist e malas!"
+          : wasPast
+            ? "Viagem realizada registrada!"
+            : "Viagem criada!",
+      );
       navigate({ to: "/viagens/$id", params: { id } });
     },
     onError: (e) => toast.error(e.message),
   });
 
+  const coverSection = (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor="trip-cover">Foto de capa (opcional)</Label>
+        {coverSearchQuery.length >= 3 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={coversLoading}
+            onClick={() => void fetchCoverSuggestions(coverSearchQuery)}
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+          >
+            {coversLoading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="size-3.5" />
+            )}
+            Buscar capas
+          </Button>
+        )}
+      </div>
+
+      {coversLoading && coverSuggestions.length === 0 ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <Skeleton key={idx} className="h-20 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : coverSuggestions.length > 0 ? (
+        <div className="space-y-1.5">
+          <p className="text-[11px] text-muted-foreground">
+            Capas sugeridas automaticamente (selecione uma ou envie sua própria foto abaixo):
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {coverSuggestions.map((item) => {
+              const selected = selectedCoverUrl === item.thumbUrl;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (selected) {
+                      setSelectedCoverUrl(null);
+                    } else {
+                      setSelectedCoverUrl(item.thumbUrl);
+                      setCoverFile(null);
+                    }
+                  }}
+                  title={item.title}
+                  className={`group relative h-20 overflow-hidden rounded-xl border text-left transition ${
+                    selected
+                      ? "border-primary ring-2 ring-primary ring-offset-1"
+                      : "border-border/70 hover:border-primary/50"
+                  }`}
+                >
+                  <img
+                    src={item.thumbUrl}
+                    alt={item.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover transition group-hover:scale-105"
+                  />
+                  {selected && (
+                    <span className="absolute right-1.5 top-1.5 inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
+                      <Check className="size-3" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      <Input
+        id="trip-cover"
+        type="file"
+        accept="image/*"
+        onChange={(e) => {
+          const f = e.target.files?.[0] ?? null;
+          setCoverFile(f);
+          if (f) setSelectedCoverUrl(null);
+        }}
+      />
+    </div>
+  );
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) resetForm("choose");
+      }}
+    >
       <DialogTrigger asChild>
         <Button variant="hero" size="lg">
           <Plus /> Nova viagem
         </Button>
       </DialogTrigger>
       <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-lg max-h-[88dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
-        <DialogHeader>
-          <DialogTitle className="font-display text-xl sm:text-2xl">Nova viagem</DialogTitle>
+        <DialogHeader className="space-y-1.5">
+          {mode !== "choose" && (
+            <button
+              type="button"
+              onClick={() => setMode("choose")}
+              className="inline-flex w-fit items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition"
+            >
+              <ArrowLeft className="size-3.5" />
+              Trocar tipo de registro
+            </button>
+          )}
+          <DialogTitle className="font-display text-xl sm:text-2xl">
+            {mode === "choose"
+              ? "Nova viagem"
+              : mode === "past"
+                ? "Registrar viagem já realizada"
+                : "Programar nova viagem"}
+          </DialogTitle>
         </DialogHeader>
+
+        {mode === "choose" ? (
+          <div className="space-y-3 pt-1">
+            <p className="text-sm text-muted-foreground">
+              Escolha se você quer planejar uma próxima viagem ou apenas registrar uma viagem que já aconteceu.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoChecklist(true);
+                  setMode("planned");
+                }}
+                className="group flex flex-col items-start gap-2.5 rounded-2xl border border-border/80 bg-card p-4 text-left transition hover:border-primary hover:bg-primary/5"
+              >
+                <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary transition group-hover:scale-105">
+                  <Plane className="size-5" />
+                </span>
+                <div className="space-y-1">
+                  <div className="font-semibold text-base text-foreground">Programar nova viagem</div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Monte roteiro, previsão do tempo, orçamento, checklist de malas e avise a família no WhatsApp.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoChecklist(false);
+                  setMode("past");
+                }}
+                className="group flex flex-col items-start gap-2.5 rounded-2xl border border-border/80 bg-card p-4 text-left transition hover:border-primary hover:bg-primary/5"
+              >
+                <span className="inline-flex size-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 transition group-hover:scale-105">
+                  <Camera className="size-5" />
+                </span>
+                <div className="space-y-1">
+                  <div className="font-semibold text-base text-foreground">Viagem já realizada</div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Registro rápido com local, ida e volta para guardar memórias no histórico e no Meu Mundo.
+                  </p>
+                </div>
+              </button>
+            </div>
+          </div>
+        ) : mode === "past" ? (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              create.mutate({ keepOpen: false });
+            }}
+          >
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="past-destination">Local da viagem</Label>
+                {flag && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground animate-in fade-in">
+                    <InlineFlagIcon flag={flag} />
+                    <span className="font-medium text-foreground">{flag.label}</span>
+                  </span>
+                )}
+              </div>
+              <Input
+                id="past-destination"
+                required
+                autoFocus
+                placeholder="Ex.: Gramado, RS ou Paris, França"
+                value={destinations[0]?.name ?? ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDestinations((prev) => {
+                    const [first, ...rest] = prev;
+                    return [{ ...(first || createEmptyDestination()), name: val }, ...rest];
+                  });
+                  if (!titleTouched) {
+                    setForm((prev) => ({ ...prev, title: val }));
+                  }
+                }}
+              />
+              <LocationFlagBadge
+                flag={flag}
+                loading={flagLoading}
+                titleValue={form.title}
+                hasDestination={Boolean(combinedDestinations)}
+                onApplyEmoji={(emoji) => {
+                  if (!form.title.includes(emoji)) {
+                    setForm((prev) => ({
+                      ...prev,
+                      title: `${emoji} ${prev.title}`.trim(),
+                    }));
+                  }
+                }}
+                onApplyDestination={(dest) => {
+                  setDestinations((prev) => {
+                    const [first, ...rest] = prev;
+                    if (!first) return [{ ...createEmptyDestination(form.start_date), name: dest }];
+                    return [{ ...first, name: dest }, ...rest];
+                  });
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="past-title">Nome da viagem</Label>
+              <Input
+                id="past-title"
+                required
+                placeholder="Ex.: Férias em Gramado 2022"
+                value={form.title}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTitleTouched(val.trim().length > 0);
+                  setForm((prev) => ({ ...prev, title: val }));
+                }}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Preenchido automaticamente com o local — edite se quiser dar um título especial.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="past-start-date">Ida</Label>
+                <Input
+                  id="past-start-date"
+                  type="date"
+                  required
+                  max={todayIso}
+                  value={form.start_date}
+                  onChange={set("start_date")}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="past-end-date">Volta</Label>
+                <Input
+                  id="past-end-date"
+                  type="date"
+                  required
+                  max={todayIso}
+                  value={form.end_date}
+                  onChange={set("end_date")}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-secondary/20">
+              <button
+                type="button"
+                onClick={() => setShowPastExtras((v) => !v)}
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm font-medium text-foreground"
+              >
+                <span>Adicionar mais detalhes (opcional)</span>
+                {showPastExtras ? (
+                  <ChevronUp className="size-4 text-muted-foreground" />
+                ) : (
+                  <ChevronDown className="size-4 text-muted-foreground" />
+                )}
+              </button>
+
+              {showPastExtras && (
+                <div className="space-y-4 border-t border-border/60 p-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                    <div className="space-y-1.5">
+                      <Label>Tipo</Label>
+                      <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(CATEGORIES).map(([k, v]) => (
+                            <SelectItem key={k} value={k}>
+                              {v}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="past-budget">Quanto gastou (R$)</Label>
+                      <Input
+                        id="past-budget"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={form.budget}
+                        onChange={set("budget")}
+                      />
+                    </div>
+                  </div>
+
+                  {coverSection}
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="past-photos-url">Álbum do Google Fotos (opcional)</Label>
+                    <Input
+                      id="past-photos-url"
+                      type="url"
+                      placeholder="https://photos.app.goo.gl/..."
+                      value={form.photos_url}
+                      onChange={set("photos_url")}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="past-desc">Observações / Memórias</Label>
+                    <Textarea
+                      id="past-desc"
+                      rows={2}
+                      placeholder="Algo marcante dessa viagem..."
+                      value={form.description}
+                      onChange={set("description")}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/60 px-3 py-2.5">
+                    <Label htmlFor="past-notify" className="text-xs font-medium cursor-pointer">
+                      Avisar família no WhatsApp sobre este registro
+                    </Label>
+                    <Switch
+                      id="past-notify"
+                      checked={notifyFamilyOnPast}
+                      onCheckedChange={setNotifyFamilyOnPast}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Button type="submit" className="flex-1 rounded-full" disabled={create.isPending}>
+                {create.isPending ? "Salvando…" : "Salvar viagem"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="flex-1 rounded-full"
+                disabled={create.isPending || !form.title.trim() || !form.start_date || !form.end_date}
+                onClick={() => create.mutate({ keepOpen: true })}
+              >
+                Salvar e registrar outra
+              </Button>
+            </div>
+          </form>
+        ) : (
         <form
           className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            create.mutate();
+            create.mutate({ keepOpen: false });
           }}
         >
           {/* Nome da viagem com detecção dinâmica de bandeira (cidade BR ou país/cidade exterior) */}
@@ -686,90 +1091,7 @@ function NewTripDialog() {
             </div>
           </div>
 
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="trip-cover">Foto de capa (opcional)</Label>
-              {coverSearchQuery.length >= 3 && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={coversLoading}
-                  onClick={() => void fetchCoverSuggestions(coverSearchQuery)}
-                  className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  {coversLoading ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="size-3.5" />
-                  )}
-                  Buscar capas
-                </Button>
-              )}
-            </div>
-
-            {coversLoading && coverSuggestions.length === 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {Array.from({ length: 4 }).map((_, idx) => (
-                  <Skeleton key={idx} className="h-20 w-full rounded-xl" />
-                ))}
-              </div>
-            ) : coverSuggestions.length > 0 ? (
-              <div className="space-y-1.5">
-                <p className="text-[11px] text-muted-foreground">
-                  Capas sugeridas automaticamente (selecione uma ou envie sua própria foto abaixo):
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {coverSuggestions.map((item) => {
-                    const selected = selectedCoverUrl === item.thumbUrl;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          if (selected) {
-                            setSelectedCoverUrl(null);
-                          } else {
-                            setSelectedCoverUrl(item.thumbUrl);
-                            setCoverFile(null);
-                          }
-                        }}
-                        title={item.title}
-                        className={`group relative h-20 overflow-hidden rounded-xl border text-left transition ${
-                          selected
-                            ? "border-primary ring-2 ring-primary ring-offset-1"
-                            : "border-border/70 hover:border-primary/50"
-                        }`}
-                      >
-                        <img
-                          src={item.thumbUrl}
-                          alt={item.title}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition group-hover:scale-105"
-                        />
-                        {selected && (
-                          <span className="absolute right-1.5 top-1.5 inline-flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground shadow">
-                            <Check className="size-3" />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-
-            <Input
-              id="trip-cover"
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                setCoverFile(f);
-                if (f) setSelectedCoverUrl(null);
-              }}
-            />
-          </div>
+          {coverSection}
 
           <div className="space-y-1.5">
             <Label htmlFor="trip-photos-url">Álbum do Google Fotos (opcional)</Label>
@@ -814,6 +1136,7 @@ function NewTripDialog() {
             {create.isPending ? "Criando…" : "Criar viagem"}
           </Button>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

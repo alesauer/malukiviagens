@@ -154,3 +154,22 @@ export function buildFamilyInviteContent({
   const mailtoUrl = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(textBody)}`;
   return { subject, textBody, mailtoUrl };
 }
+
+/**
+ * Seleciona a próxima viagem à vista (em andamento ou futura mais próxima).
+ * Se todas estiverem no passado, retorna a mais recente.
+ */
+export function pickNextUpcomingTripId(
+  trips: Array<{ id: string; start_date?: string | null; end_date?: string | null }>,
+  todayIso = new Date().toISOString().slice(0, 10),
+): string | null {
+  if (!trips || trips.length === 0) return null;
+  const sorted = [...trips].sort((a, b) =>
+    (a.start_date || "9999-12-31").localeCompare(b.start_date || "9999-12-31"),
+  );
+  const upcoming = sorted.find((t) => {
+    const endOrStart = t.end_date || t.start_date;
+    return !endOrStart || endOrStart >= todayIso;
+  });
+  return upcoming ? upcoming.id : sorted[sorted.length - 1].id;
+}

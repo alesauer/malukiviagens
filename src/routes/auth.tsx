@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import hero from "@/assets/hero-family-travel.jpg";
 import { normalizeInviteCode, signupMetadata } from "@/lib/family-invite";
+import { applyPendingInvitePermissions } from "@/lib/family.functions";
+import { pickNextUpcomingTripId } from "@/lib/family-contacts";
 import { getPublicMural } from "@/lib/mural.functions";
 import { MuralGallery } from "@/components/mural/MuralGallery";
 
@@ -49,6 +51,34 @@ function AuthPage() {
     retry: false,
   });
 
+  async function goToNextTripTimeline() {
+    const { data: u } = await supabase.auth.getUser();
+    if (u.user) {
+      const { data: memberships } = await supabase
+        .from("family_members")
+        .select("family_id")
+        .eq("user_id", u.user.id)
+        .order("joined_at", { ascending: false })
+        .limit(1);
+      const familyId = memberships?.[0]?.family_id;
+      if (familyId) {
+        await applyPendingInvitePermissions({ data: { familyId } }).catch(() => null);
+      }
+    }
+
+    const { data: trips } = await supabase
+      .from("trips")
+      .select("id, start_date, end_date")
+      .order("start_date", { ascending: true });
+
+    const nextTripId = pickNextUpcomingTripId(trips ?? []);
+    if (nextTripId) {
+      navigate({ to: "/viagens/$id", params: { id: nextTripId }, search: { tab: "roteiro" } });
+      return;
+    }
+    navigate({ to: "/viagens" });
+  }
+
   async function completeGoogleInvite(explicitCode?: string) {
     const code = explicitCode || window.localStorage.getItem("maluki:pending-family-invite");
     if (!code) { navigate({ to: "/meu-mundo" }); return; }
@@ -61,7 +91,7 @@ function AuthPage() {
     }
     window.localStorage.removeItem("maluki:pending-family-invite");
     toast.success("Convite aceito! Você já está na família.");
-    navigate({ to: "/viagens" });
+    await goToNextTripTimeline();
   }
 
   useEffect(() => {
@@ -91,18 +121,23 @@ function AuthPage() {
           const { error: joinErr } = await supabase.rpc("join_family", { _code: normalized });
           if (!joinErr) {
             toast.success("Convite aceito! Você já está acompanhando a viagem.");
-            navigate({ to: "/viagens" });
+            await goToNextTripTimeline();
             return;
           }
         }
         navigate({ to: "/meu-mundo" });
       } else if (mode === "up") {
-        const { error } = await supabase.auth.signUp({
+        const { data: signUpData, error } = await supabase.auth.signUp({
           email,
           password,
           options: { emailRedirectTo: window.location.origin + "/meu-mundo", data: signupMetadata(name, inviteCode) },
         });
         if (error) throw error;
+        if (signUpData.session && inviteCode.trim()) {
+          toast.success("Conta criada! Abrindo a timeline da próxima viagem.");
+          await goToNextTripTimeline();
+          return;
+        }
         toast.success(inviteCode.trim() ? "Conta criada na família convidada! Confirme seu e-mail para acessar as viagens." : "Conta criada! Confirme pelo link que enviamos para seu e-mail.");
         setMode("in");
       } else {

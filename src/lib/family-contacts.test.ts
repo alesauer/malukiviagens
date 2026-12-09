@@ -5,6 +5,7 @@ import {
   findContactByPhone,
   normalizeFamilyContacts,
   normalizePendingInvites,
+  pickNextUpcomingTripId,
   type FamilyContact,
 } from "./family-contacts";
 
@@ -90,5 +91,16 @@ describe("family-contacts", () => {
     expect(pending[0].allTripsAccess).toBe(false);
     expect(pending[0].allowedTripIds).toEqual(["11111111-1111-1111-1111-111111111111"]);
     expect(pending[1].phone).toBe("+5531984197636");
+  });
+
+  it("picks the next upcoming or active trip for invited users", () => {
+    const trips = [
+      { id: "past", start_date: "2025-01-01", end_date: "2025-01-10" },
+      { id: "later", start_date: "2027-07-01", end_date: "2027-07-15" },
+      { id: "next", start_date: "2026-12-20", end_date: "2026-12-28" },
+    ];
+    expect(pickNextUpcomingTripId(trips, "2026-12-08")).toBe("next");
+    expect(pickNextUpcomingTripId([trips[0]], "2026-12-08")).toBe("past");
+    expect(pickNextUpcomingTripId([], "2026-12-08")).toBeNull();
   });
 });

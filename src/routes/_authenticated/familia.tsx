@@ -9,8 +9,10 @@ import { useFamily } from "@/lib/family";
 import { removeFamilyMember, sendFamilyInvite } from "@/lib/family.functions";
 import { findContactByPhone, normalizeFamilyContacts, type FamilyContact } from "@/lib/family-contacts";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
@@ -67,6 +69,8 @@ function FamilyPage() {
   const [invitePhone, setInvitePhone] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
+  const [inviteAllTrips, setInviteAllTrips] = useState(true);
+  const [inviteTripIds, setInviteTripIds] = useState<string[]>([]);
   const [sendingInvite, setSendingInvite] = useState(false);
   const [lastInviteResult, setLastInviteResult] = useState<{
     resolvedEmail: string;
@@ -100,6 +104,20 @@ function FamilyPage() {
           allowed_trip_ids: m.allowed_trip_ids || [],
         };
       });
+    },
+  });
+
+  const { data: familyTrips = [] } = useQuery({
+    queryKey: ["family_trips_for_invite", family?.id],
+    enabled: !!family,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("trips")
+        .select("id, title, main_destination")
+        .eq("family_id", family!.id)
+        .order("start_date", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
     },
   });
 
@@ -152,6 +170,8 @@ function FamilyPage() {
           phone: invitePhone,
           email: inviteEmail,
           name: inviteName,
+          allTripsAccess: inviteAllTrips,
+          allowedTripIds: inviteAllTrips ? [] : inviteTripIds,
         },
       });
       setLastInviteResult(res);
@@ -273,6 +293,57 @@ function FamilyPage() {
                 className="rounded-xl"
               />
             </div>
+          </div>
+
+          {/* Acesso às viagens para o convidado */}
+          <div className="space-y-2.5 rounded-xl border border-border/60 bg-secondary/25 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <Label htmlFor="invite-all-trips" className="text-xs font-semibold">
+                  Acesso a todas as viagens
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  {inviteAllTrips
+                    ? "O convidado poderá visualizar todas as viagens da família."
+                    : "Escolha abaixo apenas as viagens específicas que o convidado poderá acessar."}
+                </p>
+              </div>
+              <Switch
+                id="invite-all-trips"
+                checked={inviteAllTrips}
+                onCheckedChange={setInviteAllTrips}
+              />
+            </div>
+
+            {!inviteAllTrips && (
+              <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-lg border border-border/60 bg-background p-2.5">
+                {familyTrips.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhuma viagem cadastrada ainda.</p>
+                ) : (
+                  familyTrips.map((t) => {
+                    const checked = inviteTripIds.includes(t.id);
+                    return (
+                      <label
+                        key={t.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-secondary/50"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={(val) => {
+                            setInviteTripIds((prev) =>
+                              val ? [...prev, t.id] : prev.filter((id) => id !== t.id),
+                            );
+                          }}
+                        />
+                        <span className="truncate font-medium">
+                          {t.main_destination ? `${t.title} — ${t.main_destination}` : t.title}
+                        </span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">

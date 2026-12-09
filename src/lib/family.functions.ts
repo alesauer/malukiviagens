@@ -10,6 +10,7 @@ import {
   buildFamilyInviteContent,
   findContactByPhone,
   normalizeFamilyContacts,
+  normalizePendingInvites,
 } from "@/lib/family-contacts";
 import type { Json } from "@/integrations/supabase/types";
 
@@ -454,11 +455,13 @@ const SendFamilyInviteSchema = z.object({
   phone: z.string().trim().optional().default(""),
   email: z.string().trim().optional().default(""),
   name: z.string().trim().optional().default(""),
+  allTripsAccess: z.boolean().default(true),
+  allowedTripIds: z.array(z.string().uuid()).default([]),
 });
 
 /**
  * Envia convite da família com o código para o e-mail informado (ou encontrado pelo celular)
- * e, quando configurado, também dispara mensagem de convite via WhatsApp.
+ * e salva as permissões de viagens (todas ou específicas) para aplicar quando a pessoa entrar.
  */
 export const sendFamilyInvite = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -509,6 +512,49 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
       throw new Error("Informe um endereço de e-mail válido.");
     }
 
+    const effectiveAllowedIds = data.allTripsAccess ? [] : data.allowedTripIds;
+    if (!data.allTripsAccess && effectiveAllowedIds.length === 0) {
+      throw new Error("Selecione ao menos uma viagem ou marque 'Acesso a todas as viagens'.");
+    }
+
+    // Resolve nomes das viagens liberadas para compor o texto do convite
+    let tripSummary = "Todas as viagens da família";
+    if (!data.allTripsAccess && effectiveAllowedIds.length > 0) {
+      const { data: selectedTrips } = await serviceDb
+        .from("trips")
+        .select("title, main_destination")
+        .eq("family_id", data.familyId)
+        .in("id", effectiveAllowedIds);
+      const labels = (selectedTrips ?? []).map((t) => t.main_destination || t.title);
+      if (labels.length > 0) {
+        tripSummary = labels.join(", ");
+      }
+    }
+
+    // Persiste permissões pendentes do convite por e-mail
+    const existingPending = normalizePendingInvites(ns["pendingInvites"]).filter(
+      (p) => p.email !== resolvedEmail,
+    );
+    const nextPending = [
+      ...existingPending,
+      {
+        email: resolvedEmail,
+        allTripsAccess: data.allTripsAccess,
+        allowedTripIds: effectiveAllowedIds,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    await serviceDb
+      .from("families")
+      .update({
+        notification_settings: {
+          ...ns,
+          pendingInvites: nextPending,
+        } as unknown as Json,
+      })
+      .eq("id", data.familyId);
+
     const appUrl = (process.env["SITE_URL"] || "https://viagens.gooses.cc").replace(/\/+$/, "");
     const { subject, textBody, mailtoUrl } = buildFamilyInviteContent({
       familyName: fam.name,
@@ -516,6 +562,7 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
       appUrl,
       recipientName: resolvedName,
       recipientEmail: resolvedEmail,
+      tripSummary,
     });
 
     let emailSent = false;
@@ -592,5 +639,64 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
       mailtoUrl,
       whatsappShareUrl,
     };
+  });
+
+const ApplyPendingInviteSchema = z.object({
+  familyId: z.string().uuid(),
+});
+
+/**
+ * Aplica automaticamente as permissões de viagens (todas ou específicas)
+ * definidas no convite quando o usuário convidado entra na família.
+ */
+export const applyPendingInvitePermissions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => ApplyPendingInviteSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const callerId = context.claims?.sub as string | undefined;
+    if (!callerId) return { applied: false };
+
+    const serviceDb = getServiceSupabase();
+    const { data: userRes } = await serviceDb.auth.admin.getUserById(callerId);
+    const userEmail = userRes?.user?.email?.trim().toLowerCase();
+    if (!userEmail) return { applied: false };
+
+    const { data: fam } = await serviceDb
+      .from("families")
+      .select("notification_settings")
+      .eq("id", data.familyId)
+      .maybeSingle();
+
+    const ns =
+      fam?.notification_settings && typeof fam.notification_settings === "object"
+        ? (fam.notification_settings as Record<string, unknown>)
+        : null;
+    if (!ns) return { applied: false };
+
+    const pending = normalizePendingInvites(ns["pendingInvites"]);
+    const match = pending.find((p) => p.email === userEmail);
+    if (!match) return { applied: false };
+
+    await serviceDb
+      .from("family_members")
+      .update({
+        all_trips_access: match.allTripsAccess,
+        allowed_trip_ids: match.allTripsAccess ? [] : match.allowedTripIds,
+      })
+      .eq("family_id", data.familyId)
+      .eq("user_id", callerId);
+
+    const remaining = pending.filter((p) => p.email !== userEmail);
+    await serviceDb
+      .from("families")
+      .update({
+        notification_settings: {
+          ...ns,
+          pendingInvites: remaining,
+        } as unknown as Json,
+      })
+      .eq("id", data.familyId);
+
+    return { applied: true };
   });
 

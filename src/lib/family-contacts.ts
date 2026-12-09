@@ -25,6 +25,35 @@ export const FamilyContactSchema = z.object({
 
 export const FamilyContactsListSchema = z.array(FamilyContactSchema);
 
+export interface PendingFamilyInvite {
+  email: string;
+  allTripsAccess: boolean;
+  allowedTripIds: string[];
+  createdAt: string;
+}
+
+export const PendingFamilyInviteSchema = z.object({
+  email: z.string().trim().email(),
+  allTripsAccess: z.boolean().default(true),
+  allowedTripIds: z.array(z.string().uuid()).default([]),
+  createdAt: z.string().default(() => new Date().toISOString()),
+});
+
+export function normalizePendingInvites(raw: unknown): PendingFamilyInvite[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PendingFamilyInvite[] = [];
+  for (const item of raw) {
+    const parsed = PendingFamilyInviteSchema.safeParse(item);
+    if (parsed.success) {
+      out.push({
+        ...parsed.data,
+        email: parsed.data.email.toLowerCase(),
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * Lê e normaliza a agenda de contatos salva em families.notification_settings.contacts.
  */
@@ -88,27 +117,37 @@ export function buildFamilyInviteContent({
   appUrl,
   recipientName,
   recipientEmail,
+  tripSummary,
 }: {
   familyName: string;
   inviteCode: string;
   appUrl: string;
   recipientName?: string;
   recipientEmail?: string;
+  tripSummary?: string;
 }) {
   const cleanUrl = appUrl.replace(/\/+$/, "");
   const greeting = recipientName?.trim() ? `Olá, ${recipientName.trim()}!` : "Olá!";
   const subject = `Convite para a família "${familyName}" no Maluki Viagens`;
-  const textBody = [
+  const lines = [
     greeting,
     "",
     `Você foi convidado(a) para participar da família "${familyName}" no Maluki Viagens.`,
     "",
     `Código do convite: ${inviteCode}`,
     `Acesse: ${cleanUrl}/auth`,
+  ];
+
+  if (tripSummary?.trim()) {
+    lines.push(`Viagens liberadas: ${tripSummary.trim()}`);
+  }
+
+  lines.push(
     "",
     "Ao criar sua conta (ou entrar), informe o código acima para ter acesso às viagens da família.",
-  ].join("\n");
+  );
 
+  const textBody = lines.join("\n");
   const to = recipientEmail?.trim() ? encodeURIComponent(recipientEmail.trim()) : "";
   const mailtoUrl = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(textBody)}`;
   return { subject, textBody, mailtoUrl };

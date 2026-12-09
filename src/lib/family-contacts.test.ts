@@ -4,6 +4,7 @@ import {
   filterFamilyContacts,
   findContactByPhone,
   normalizeFamilyContacts,
+  normalizePendingInvites,
   type FamilyContact,
 } from "./family-contacts";
 
@@ -58,11 +59,29 @@ describe("family-contacts", () => {
       appUrl: "https://viagens.gooses.cc/",
       recipientName: "Ana",
       recipientEmail: "ana@exemplo.com",
+      tripSummary: "Gramado, Orlando 2027",
     });
 
     expect(result.subject).toContain("Família Maluki");
     expect(result.textBody).toContain("MLK-1234");
+    expect(result.textBody).toContain("Gramado, Orlando 2027");
     expect(result.textBody).toContain("https://viagens.gooses.cc/auth");
     expect(result.mailtoUrl).toContain("mailto:ana%40exemplo.com");
+  });
+
+  it("normalizes pending invites with email lowercase and trip permissions", () => {
+    const pending = normalizePendingInvites([
+      {
+        email: "ANA@Exemplo.com",
+        allTripsAccess: false,
+        allowedTripIds: ["11111111-1111-1111-1111-111111111111"],
+      },
+      { email: "invalido" },
+    ]);
+
+    expect(pending).toHaveLength(1);
+    expect(pending[0].email).toBe("ana@exemplo.com");
+    expect(pending[0].allTripsAccess).toBe(false);
+    expect(pending[0].allowedTripIds).toEqual(["11111111-1111-1111-1111-111111111111"]);
   });
 });

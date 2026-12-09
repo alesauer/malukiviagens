@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { FamilyNotificationSettings } from "@/lib/notification-settings";
+import { applyPendingInvitePermissions } from "@/lib/family.functions";
+import { normalizePendingInvites } from "@/lib/family-contacts";
 
 export type Family = {
   id: string;
@@ -38,6 +40,14 @@ export function useFamily() {
       if (!row?.families) throw new Error("Família não encontrada");
       const fam = row.families as unknown as Record<string, any>;
       const { data: p } = await supabase.from("profiles").select("full_name, email, phone").eq("id", u.user.id).maybeSingle();
+      const userEmail = (p?.email || u.user.email || "").trim().toLowerCase();
+      const ns = fam.notification_settings as Record<string, unknown> | null | undefined;
+      if (userEmail && ns && Array.isArray(ns["pendingInvites"])) {
+        const pending = normalizePendingInvites(ns["pendingInvites"]);
+        if (pending.some((inv) => inv.email === userEmail)) {
+          await applyPendingInvitePermissions({ data: { familyId: fam.id } }).catch(() => null);
+        }
+      }
       return {
         ...fam,
         role: row.role,

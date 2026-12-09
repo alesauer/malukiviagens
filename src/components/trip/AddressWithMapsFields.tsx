@@ -42,11 +42,7 @@ export function AddressWithMapsFields({
       if (res.url) {
         onMapsUrlChange(res.url);
         if (!silent) {
-          toast.success(
-            res.exact
-              ? `Link gerado${res.displayName ? `: ${res.displayName}` : " com coordenadas exatas!"}`
-              : "Local não pinado com precisão no mapa aberto — gerado link de busca direta no Google Maps!",
-          );
+          toast.success("Link do Google Maps gerado!");
         }
       }
     } finally {

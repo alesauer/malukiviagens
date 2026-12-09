@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Camera, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import hero from "@/assets/hero-family-travel.jpg";
 import { getPublicMural } from "@/lib/mural.functions";
+import { selectMuralBatch, type PublicMuralImage } from "@/lib/mural";
 import {
   FeaturesBentoSection,
   HeroFloatingPreview,
@@ -43,7 +44,10 @@ function Index() {
     retry: false,
   });
 
-  const [slideIdx, setSlideIdx] = useState(0);
+  const [activeSlide, setActiveSlide] = useState<PublicMuralImage | null>(null);
+  const [prevSlide, setPrevSlide] = useState<PublicMuralImage | null>(null);
+  const [currentLoaded, setCurrentLoaded] = useState(true);
+  const [brokenIds, setBrokenIds] = useState<string[]>([]);
   const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
@@ -55,31 +59,95 @@ function Index() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
-  const slides = mural?.enabled && mural.images.length > 0 ? mural.images : [];
+  const availableImages = useMemo(
+    () => (mural?.enabled ? mural.images.filter((img) => !brokenIds.includes(img.id)) : []),
+    [mural, brokenIds],
+  );
 
+  // Sorteia a foto inicial aleatoriamente no cliente assim que o mural carregar
   useEffect(() => {
-    if (reducedMotion || slides.length <= 1) return;
-    const intervalMs = Math.max(5, mural?.rotationInterval || 8) * 1000;
-    const timer = window.setInterval(() => {
-      setSlideIdx((prev) => (prev + 1) % slides.length);
-    }, intervalMs);
-    return () => window.clearInterval(timer);
-  }, [reducedMotion, slides.length, mural?.rotationInterval]);
+    if (availableImages.length === 0) {
+      setActiveSlide(null);
+      setPrevSlide(null);
+      return;
+    }
+    if (!activeSlide || !availableImages.some((img) => img.id === activeSlide.id)) {
+      const [picked] = selectMuralBatch(availableImages, 1, { randomOrder: true });
+      if (picked) {
+        setCurrentLoaded(false);
+        setActiveSlide(picked);
+      }
+    }
+  }, [availableImages, activeSlide]);
 
-  const activeSlide = slides[slideIdx] ?? null;
+  // Rotação aleatória com pré-carregamento da próxima imagem
+  useEffect(() => {
+    if (reducedMotion || availableImages.length <= 1 || !activeSlide) return;
+    const intervalMs = Math.max(5, mural?.rotationInterval || 8) * 1000;
+    let cancelled = false;
+
+    const timer = window.setInterval(() => {
+      const [next] = selectMuralBatch(availableImages, 1, {
+        randomOrder: true,
+        recentIds: [activeSlide.id],
+      });
+      if (!next || next.id === activeSlide.id) return;
+
+      const preloader = new Image();
+      preloader.onload = () => {
+        if (cancelled) return;
+        setPrevSlide(activeSlide);
+        setCurrentLoaded(false);
+        setActiveSlide(next);
+      };
+      preloader.onerror = () => {
+        if (cancelled) return;
+        setBrokenIds((prev) => (prev.includes(next.id) ? prev : [...prev, next.id]));
+      };
+      preloader.src = next.url;
+    }, intervalMs);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [reducedMotion, availableImages, activeSlide, mural?.rotationInterval]);
+
   const heroBgSrc = activeSlide?.url || mural?.fallbackImageUrl || hero;
+  const transitionMs = Math.max(400, Math.min(2000, mural?.transitionMs || 800));
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Hero Cinematográfico */}
       <section className="relative min-h-[92vh] overflow-hidden bg-slate-950">
+        {prevSlide && prevSlide.url !== heroBgSrc && (
+          <img
+            src={prevSlide.url}
+            alt=""
+            aria-hidden="true"
+            className={cn(
+              "absolute inset-0 h-full w-full object-cover",
+              !reducedMotion && "scale-105",
+            )}
+            width={1600}
+            height={1008}
+          />
+        )}
         <img
           key={heroBgSrc}
           src={heroBgSrc}
-          alt={activeSlide?.title || "Família caminhando à beira-mar no pôr do sol"}
+          alt={activeSlide?.title || activeSlide?.tripLabel || "Família caminhando à beira-mar no pôr do sol"}
+          onLoad={() => setCurrentLoaded(true)}
+          onError={() => {
+            if (activeSlide) {
+              setBrokenIds((prev) => (prev.includes(activeSlide.id) ? prev : [...prev, activeSlide.id]));
+            }
+          }}
+          style={{ transitionDuration: `${transitionMs}ms` }}
           className={cn(
-            "absolute inset-0 h-full w-full object-cover transition-all duration-1000 ease-out",
+            "absolute inset-0 h-full w-full object-cover transition-opacity ease-out",
             !reducedMotion && "scale-105",
+            currentLoaded || !prevSlide ? "opacity-100" : "opacity-0",
           )}
           width={1600}
           height={1008}
@@ -144,10 +212,14 @@ function Index() {
                 </a>
               </div>
 
-              {activeSlide?.tripLabel && (
-                <p className="mt-6 text-xs text-white/70">
-                  Foto real do mural: <span className="font-medium text-white/90">{activeSlide.tripLabel}</span>
-                </p>
+              {(activeSlide?.tripLabel || activeSlide?.title) && (
+                <div className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/30 px-3 py-1 text-xs text-white/85 backdrop-blur-md">
+                  <Camera className="size-3.5 text-accent" />
+                  <span>
+                    Foto real da família:{" "}
+                    <span className="font-medium text-white">{activeSlide.tripLabel || activeSlide.title}</span>
+                  </span>
+                </div>
               )}
             </div>
 

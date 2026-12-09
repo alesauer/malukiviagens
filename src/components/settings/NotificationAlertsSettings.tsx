@@ -76,6 +76,7 @@ const PREFERRED_HOURS = [
 const AVAILABLE_DAYS_IN_ADVANCE = [
   { days: 30, label: "30 dias" },
   { days: 15, label: "15 dias" },
+  { days: 10, label: "10 dias" },
   { days: 7, label: "7 dias" },
   { days: 3, label: "3 dias" },
   { days: 1, label: "1 dia (Véspera)" },
@@ -265,21 +266,19 @@ export function NotificationAlertsSettings({
     });
   }, [previewTab, settings, family?.name]);
 
-  function toggleDayInAdvance(day: number) {
-    setSettings((prev) => {
-      const current = prev.lembrete_viagem.days_in_advance || [];
-      const updated = current.includes(day)
-        ? current.filter((d) => d !== day)
-        : [...current, day].sort((a, b) => b - a);
+  const startCountdownDays =
+    settings.lembrete_viagem.days_in_advance.length > 0
+      ? Math.max(...settings.lembrete_viagem.days_in_advance)
+      : 15;
 
-      return {
-        ...prev,
-        lembrete_viagem: {
-          ...prev.lembrete_viagem,
-          days_in_advance: updated.length > 0 ? updated : [1],
-        },
-      };
-    });
+  function selectStartDayInAdvance(day: number) {
+    setSettings((prev) => ({
+      ...prev,
+      lembrete_viagem: {
+        ...prev.lembrete_viagem,
+        days_in_advance: [day],
+      },
+    }));
   }
 
   async function handleSendTestCustomAlert() {
@@ -789,7 +788,7 @@ export function NotificationAlertsSettings({
                             variant="secondary"
                             className="text-[10px] px-1.5 py-0 h-4.5 font-normal"
                           >
-                            {settings.lembrete_viagem.days_in_advance.join(", ")} dias
+                            Diário ({startCountdownDays}d → 1d)
                           </Badge>
                         </div>
                         <p className="text-[11px] text-muted-foreground font-normal">
@@ -818,16 +817,16 @@ export function NotificationAlertsSettings({
                 <AccordionContent className="pt-1 pb-5 space-y-3.5 border-t border-border/40">
                   <div className="space-y-2">
                     <Label className="text-[11px] font-semibold text-muted-foreground">
-                      Disparar automaticamente quantos dias antes da viagem:
+                      Iniciar contagem regressiva diária a partir de:
                     </Label>
                     <div className="flex flex-wrap gap-1.5">
                       {AVAILABLE_DAYS_IN_ADVANCE.map(({ days, label }) => {
-                        const isSelected = settings.lembrete_viagem.days_in_advance.includes(days);
+                        const isSelected = startCountdownDays === days;
                         return (
                           <button
                             key={days}
                             type="button"
-                            onClick={() => toggleDayInAdvance(days)}
+                            onClick={() => selectStartDayInAdvance(days)}
                             className={cn(
                               "rounded-lg border px-2.5 py-1 text-xs font-medium transition-all flex items-center gap-1",
                               isSelected
@@ -841,6 +840,13 @@ export function NotificationAlertsSettings({
                         );
                       })}
                     </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Envia 1 mensagem por dia com dicas da IA, de{" "}
+                      <strong className="text-foreground">
+                        {startCountdownDays} {startCountdownDays === 1 ? "dia" : "dias"}
+                      </strong>{" "}
+                      até <strong className="text-foreground">1 dia</strong> antes da viagem.
+                    </p>
                   </div>
 
                   <label className="flex items-center gap-2 rounded-xl bg-secondary/40 p-2.5 cursor-pointer text-xs">

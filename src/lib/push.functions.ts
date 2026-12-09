@@ -15,7 +15,7 @@ export const getPushStatus = createServerFn({ method: "POST" })
     const { data: membership } = await context.supabase
       .from("family_members")
       .select("family_id")
-      .eq("user_id", context.user.id)
+      .eq("user_id", context.userId)
       .limit(1)
       .maybeSingle();
 
@@ -41,7 +41,7 @@ export const getPushStatus = createServerFn({ method: "POST" })
       publicKey: vapid.publicKey,
       enabled,
       subscriptionCount: subscriptions.length,
-      userEndpoints: subscriptions.filter((s) => s.userId === context.user.id).map((s) => s.endpoint),
+      userEndpoints: subscriptions.filter((s) => s.userId === context.userId).map((s) => s.endpoint),
     };
   });
 
@@ -61,7 +61,7 @@ export const subscribePushDevice = createServerFn({ method: "POST" })
     const { data: membership } = await context.supabase
       .from("family_members")
       .select("family_id")
-      .eq("user_id", context.user.id)
+      .eq("user_id", context.userId)
       .limit(1)
       .maybeSingle();
 
@@ -85,7 +85,7 @@ export const subscribePushDevice = createServerFn({ method: "POST" })
     const nextSubs = upsertPushSubscription(subscriptions, {
       endpoint: data.endpoint,
       keys: data.keys,
-      userId: context.user.id,
+      userId: context.userId,
       deviceLabel: data.deviceLabel,
       createdAt: new Date().toISOString(),
     });
@@ -115,7 +115,7 @@ export const unsubscribePushDevice = createServerFn({ method: "POST" })
     const { data: membership } = await context.supabase
       .from("family_members")
       .select("family_id")
-      .eq("user_id", context.user.id)
+      .eq("user_id", context.userId)
       .limit(1)
       .maybeSingle();
 
@@ -154,7 +154,7 @@ export const toggleFamilyPushEnabled = createServerFn({ method: "POST" })
     const { data: membership } = await context.supabase
       .from("family_members")
       .select("family_id, role")
-      .eq("user_id", context.user.id)
+      .eq("user_id", context.userId)
       .limit(1)
       .maybeSingle();
 
@@ -188,7 +188,7 @@ export const testPushNotification = createServerFn({ method: "POST" })
     const { data: membership } = await context.supabase
       .from("family_members")
       .select("family_id")
-      .eq("user_id", context.user.id)
+      .eq("user_id", context.userId)
       .limit(1)
       .maybeSingle();
 
@@ -206,7 +206,7 @@ export const testPushNotification = createServerFn({ method: "POST" })
       db: context.supabase,
       familyId: membership.family_id,
       rawNotificationSettings: fam?.notification_settings,
-      allowedUserIds: [context.user.id],
+      allowedUserIds: [context.userId],
       payload: {
         title: "🔔 Teste de Push — Maluki Viagens",
         body: `Olá! As notificações Push do app estão funcionando para ${fam?.name || "sua família"}.`,

@@ -56,6 +56,8 @@ describe("notification-settings", () => {
     expect(msg).toContain("🌴 *Bora viajar família!*");
     expect(msg).toContain("Praia de Pipa");
     expect(msg).toContain("🏷️ *Tipo:* Praia");
+    expect(msg).toContain("http://viagens.gooses.cc");
+    expect(msg).not.toContain("Acesse o Maluki Viagens para planejar o roteiro juntos");
     expect(msg).not.toContain("💰 *Orçamento"); // excluded
   });
 

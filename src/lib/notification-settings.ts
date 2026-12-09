@@ -56,7 +56,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: FamilyNotificationSettings = {
     include_category: true,
     include_link: false,
     custom_prefix: "✈️ *Nova Viagem Planejada!*",
-    custom_suffix: "🌟 Acesse o Maluki Viagens para planejar o roteiro juntos!",
+    custom_suffix: "🔗 Acesse: http://viagens.gooses.cc",
   },
   programacao_do_dia: {
     enabled: true,
@@ -176,7 +176,12 @@ export function buildPersonalizedWhatsAppMessage({
   if (event === "nova_viagem") {
     const s = settings.nova_viagem;
     const prefix = s.custom_prefix.trim() || `✈️ *Nova Viagem Planejada — ${familyName}*`;
-    const suffix = s.custom_suffix.trim() || "🌟 Acesse o Maluki Viagens para planejar o roteiro e o checklist juntos!";
+    const legacySuffix = "🌟 Acesse o Maluki Viagens para planejar o roteiro juntos!";
+    const rawSuffix = s.custom_suffix.trim();
+    const suffix =
+      !rawSuffix || rawSuffix === legacySuffix
+        ? "🔗 Acesse: http://viagens.gooses.cc"
+        : rawSuffix;
 
     const parts = [
       prefix,
@@ -194,8 +199,8 @@ export function buildPersonalizedWhatsAppMessage({
       parts.push(`💰 *Orçamento previsto:* R$ ${trip.budget.toFixed(2)}`);
     }
 
-    if (s.include_link) {
-      parts.push(`🔗 *Ver no app:* http://localhost:3000/viagens`);
+    if (s.include_link && !suffix.includes("viagens.gooses.cc")) {
+      parts.push(`🔗 *Ver no app:* http://viagens.gooses.cc`);
     }
 
     if (suffix) {

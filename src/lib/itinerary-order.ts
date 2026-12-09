@@ -2,7 +2,17 @@ const ORDER_TAG_RE = /\[ord:(\d+)\]/g;
 const REF_TAG_RE = /\[ref:[^\]]+\]/g;
 const MAPS_TAG_RE = /\[maps:[^\]]+\]/g;
 const DOC_TAG_RE = /\[doc:[^\]]+\]/g;
+const SITE_TAG_RE = /\[site:[^\]]+\]/g;
 const SINGLE_ORDER_TAG_RE = /\[ord:(\d+)\]/;
+
+/** Normalizes an external page/site URL, adding https:// when missing and blocking unsafe protocols. */
+export function normalizeExternalUrl(raw: string | null | undefined): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "";
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
 
 /** Extracts the numeric order from `[ord:N]` in notes, or null if absent. */
 export function getActivityOrder(notes: string | null | undefined): number | null {
@@ -25,7 +35,14 @@ export function getActivityDocIds(notes: string | null | undefined): string[] {
   return Array.from(new Set(matches.map((m) => m[1]!.trim()).filter(Boolean)));
 }
 
-/** Removes internal `[ord:N]`, `[ref:...]`, `[maps:...]`, and `[doc:...]` tags from notes for clean UI display. */
+/** Extracts a stored page/site URL from `[site:...]` in notes, or empty string if absent. */
+export function getActivitySiteUrl(notes: string | null | undefined): string {
+  if (!notes) return "";
+  const match = notes.match(/\[site:([^\]]+)\]/);
+  return match?.[1]?.trim() || "";
+}
+
+/** Removes internal `[ord:N]`, `[ref:...]`, `[maps:...]`, `[doc:...]`, and `[site:...]` tags from notes for clean UI display. */
 export function cleanActivityNotes(notes: string | null | undefined): string {
   if (!notes) return "";
   return notes
@@ -33,11 +50,15 @@ export function cleanActivityNotes(notes: string | null | undefined): string {
     .replace(REF_TAG_RE, "")
     .replace(MAPS_TAG_RE, "")
     .replace(DOC_TAG_RE, "")
+    .replace(SITE_TAG_RE, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
 
-function collectPreservedTags(notes: string | null | undefined, omit?: { ord?: boolean; maps?: boolean; docs?: boolean }) {
+function collectPreservedTags(
+  notes: string | null | undefined,
+  omit?: { ord?: boolean; maps?: boolean; docs?: boolean; site?: boolean },
+) {
   if (!notes) return [];
   const tags: string[] = [];
   const refMatch = notes.match(/\[ref:[^\]]+\]/)?.[0];
@@ -45,6 +66,10 @@ function collectPreservedTags(notes: string | null | undefined, omit?: { ord?: b
   if (!omit?.maps) {
     const mapsMatch = notes.match(/\[maps:[^\]]+\]/)?.[0];
     if (mapsMatch) tags.push(mapsMatch);
+  }
+  if (!omit?.site) {
+    const siteMatch = notes.match(/\[site:[^\]]+\]/)?.[0];
+    if (siteMatch) tags.push(siteMatch);
   }
   if (!omit?.docs) {
     const docMatches = notes.match(DOC_TAG_RE) ?? [];
@@ -71,6 +96,20 @@ export function withActivityMapsUrl(notes: string | null | undefined, mapsUrl: s
     cleaned,
     ...collectPreservedTags(notes, { maps: true }),
     cleanUrl ? `[maps:${cleanUrl}]` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return combined || null;
+}
+
+/** Returns notes updated with `[site:url]` (or without it if empty), preserving user notes and other tags. */
+export function withActivitySiteUrl(notes: string | null | undefined, siteUrl: string): string | null {
+  const cleaned = cleanActivityNotes(notes);
+  const cleanUrl = normalizeExternalUrl(siteUrl);
+  const combined = [
+    cleaned,
+    ...collectPreservedTags(notes, { site: true }),
+    cleanUrl ? `[site:${cleanUrl}]` : null,
   ]
     .filter(Boolean)
     .join(" ");

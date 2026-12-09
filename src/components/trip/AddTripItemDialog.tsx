@@ -27,7 +27,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { extractReservationFromDocument } from "@/lib/ai.functions";
 import { prepareDocumentForOcr } from "@/lib/document-ocr";
-import { withActivityDocIds, withActivityMapsUrl } from "@/lib/itinerary-order";
+import { withActivityDocIds, withActivityMapsUrl, withActivitySiteUrl } from "@/lib/itinerary-order";
 import { geocodeToGoogleMapsUrl } from "@/lib/maps-geocode";
 import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
 import { CHECKLIST_CATEGORIES } from "@/lib/checklist-template";
@@ -130,11 +130,11 @@ export function AddTripItemDialog({
 
   // Atividade
   const [activityMode, setActivityMode] = useState<"normal" | "rota">("normal");
-  const [actForm, setActForm] = useState({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", maps_url: "", cost: "", notes: "" });
+  const [actForm, setActForm] = useState({ title: "", origin: "", destination: "", date: days[0] ?? "__undated__", time: "", location: "", maps_url: "", site_url: "", cost: "", notes: "" });
   const [actFiles, setActFiles] = useState<File[]>([]);
 
   // Reserva
-  const [resForm, setResForm] = useState({ title: "", provider: "", confirmation_code: "", starts_at: "", ends_at: "", cost: "", address: "", maps_url: "" });
+  const [resForm, setResForm] = useState({ title: "", provider: "", confirmation_code: "", starts_at: "", ends_at: "", cost: "", address: "", maps_url: "", site_url: "", notes: "" });
   const [resFiles, setResFiles] = useState<File[]>([]);
   const [resTimelineDay, setResTimelineDay] = useState<string>("__from_start__");
 
@@ -172,7 +172,7 @@ export function AddTripItemDialog({
     setAddToTimeline(defaultDate ? true : opt.defaultTimeline);
     setTimelineDay(targetDay);
     setActivityMode("normal");
-    setActForm({ title: "", origin: "", destination: "", date: targetDay, time: "", location: "", maps_url: "", cost: "", notes: "" });
+    setActForm({ title: "", origin: "", destination: "", date: targetDay, time: "", location: "", maps_url: "", site_url: "", cost: "", notes: "" });
     setActFiles([]);
     setResForm({
       title: "",
@@ -183,6 +183,8 @@ export function AddTripItemDialog({
       cost: "",
       address: "",
       maps_url: "",
+      site_url: "",
+      notes: "",
     });
     setResFiles([]);
     setResTimelineDay(defaultDate ?? "__from_start__");
@@ -373,6 +375,9 @@ export function AddTripItemDialog({
           !isRoute && actForm.maps_url.trim()
             ? withActivityMapsUrl(baseNotes, actForm.maps_url)
             : baseNotes;
+        if (actForm.site_url.trim()) {
+          notes = withActivitySiteUrl(notes, actForm.site_url);
+        }
         const finalLocation = isRoute ? `${origin} → ${dest}` : actForm.location.trim() || null;
 
         if (actFiles.length > 0) {
@@ -420,6 +425,9 @@ export function AddTripItemDialog({
         const fields = reservationFields(kind);
         const values = applicableReservationValues(kind, resForm);
 
+        const resNotesWithSite = withActivitySiteUrl(resForm.notes.trim(), resForm.site_url);
+        const storedResNotes = [HIDDEN_FROM_ITINERARY_TAG, resNotesWithSite].filter(Boolean).join(" ");
+
         const { data: row, error } = await supabase
           .from("reservations")
           .insert({
@@ -434,7 +442,7 @@ export function AddTripItemDialog({
             cost: Number(resForm.cost || 0),
             address: values.address.trim() || null,
             maps_url: values.maps_url.trim() || null,
-            notes: HIDDEN_FROM_ITINERARY_TAG,
+            notes: storedResNotes,
           })
           .select("id")
           .single();
@@ -465,12 +473,17 @@ export function AddTripItemDialog({
             itineraryDay: resTimelineDay,
           });
           const { error: actErr } = await supabase.from("activities").insert(
-            entries.map((entry) => ({
-              trip_id: tripId,
-              family_id: familyId,
-              ...entry,
-              notes: [entry.notes, `[ref:${row.id}]`].filter(Boolean).join(" "),
-            })),
+            entries.map((entry) => {
+              const baseEntryNotes = [entry.notes, resForm.notes.trim(), `[ref:${row.id}]`].filter(Boolean).join(" ");
+              return {
+                trip_id: tripId,
+                family_id: familyId,
+                ...entry,
+                notes: resForm.site_url.trim()
+                  ? withActivitySiteUrl(baseEntryNotes, resForm.site_url)
+                  : baseEntryNotes,
+              };
+            }),
           );
           if (actErr) throw actErr;
           qc.invalidateQueries({ queryKey: ["activities", tripId] });
@@ -795,6 +808,16 @@ export function AddTripItemDialog({
                           />
                       </div>
                       <div className="space-y-1.5">
+                        <Label htmlFor="add-act-site">Link da página / site (opcional)</Label>
+                        <Input
+                          id="add-act-site"
+                          type="url"
+                          placeholder="https://..."
+                          value={actForm.site_url}
+                          onChange={(e) => setActForm((p) => ({ ...p, site_url: e.target.value }))}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
                         <Label htmlFor="add-act-notes">Observações</Label>
                         <Textarea
                           id="add-act-notes"
@@ -922,6 +945,26 @@ export function AddTripItemDialog({
                           mapsId="add-res-maps"
                         />
                       )}
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-res-site">Link da página / site (opcional)</Label>
+                        <Input
+                          id="add-res-site"
+                          type="url"
+                          placeholder="https://..."
+                          value={resForm.site_url}
+                          onChange={(e) => setResForm((p) => ({ ...p, site_url: e.target.value }))}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="add-res-notes">Observações</Label>
+                        <Textarea
+                          id="add-res-notes"
+                          rows={2}
+                          placeholder="Dicas, regras, pedidos especiais ou anotações..."
+                          value={resForm.notes}
+                          onChange={(e) => setResForm((p) => ({ ...p, notes: e.target.value }))}
+                        />
+                      </div>
                       <div className="space-y-1.5">
                         <Label htmlFor="add-res-files">Anexo (voucher / bilhete)</Label>
                         <Input

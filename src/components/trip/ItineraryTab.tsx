@@ -24,6 +24,7 @@ import {
   Trash2,
   CalendarPlus,
   Calendar,
+  ExternalLink,
   Pencil,
   Utensils,
   WalletCards,
@@ -55,7 +56,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { HIDDEN_FROM_ITINERARY_TAG, itineraryReservations } from "@/lib/reservation-fields";
-import { cleanActivityNotes, getActivityDocIds, getActivityMapsUrl, getActivityOrder, sortDayActivities, withActivityDocIds, withActivityMapsUrl, withActivityOrder } from "@/lib/itinerary-order";
+import { cleanActivityNotes, getActivityDocIds, getActivityMapsUrl, getActivityOrder, getActivitySiteUrl, sortDayActivities, withActivityDocIds, withActivityMapsUrl, withActivityOrder, withActivitySiteUrl } from "@/lib/itinerary-order";
 import { SuggestItineraryModal } from "@/components/trip/SuggestItineraryModal";
 import { AddTripItemDialog } from "@/components/trip/AddTripItemDialog";
 import { AddressWithMapsFields } from "@/components/trip/AddressWithMapsFields";
@@ -168,6 +169,7 @@ export function ItineraryTab({
     time: "",
     location: "",
     maps_url: "",
+    site_url: "",
     cost: "",
     notes: "",
   });
@@ -201,6 +203,7 @@ export function ItineraryTab({
       time: activity.time ? activity.time.slice(0, 5) : "",
       location: activity.location || "",
       maps_url: getActivityMapsUrl(activity.notes),
+      site_url: getActivitySiteUrl(activity.notes),
       cost: activity.estimated_cost && Number(activity.estimated_cost) > 0 ? String(activity.estimated_cost) : "",
       notes: cleanActivityNotes(activity.notes),
     });
@@ -258,7 +261,8 @@ export function ItineraryTab({
         ? withActivityOrder(cleanedNotes, existingOrder)
         : cleanedNotes || null;
     const withMap = withActivityMapsUrl(withOrder, editForm.maps_url);
-    const finalNotes = existingDocIds.length > 0 ? withActivityDocIds(withMap, existingDocIds) : withMap;
+    const withSite = withActivitySiteUrl(withMap, editForm.site_url);
+    const finalNotes = existingDocIds.length > 0 ? withActivityDocIds(withSite, existingDocIds) : withSite;
 
     await m.update.mutateAsync({
       id: editingActivity.id,
@@ -378,6 +382,7 @@ export function ItineraryTab({
                 const matchedDocsCount =
                   directDocsCount + (matchedRes ? docs.filter((d) => d.reservation_id === matchedRes.id).length : 0);
                 const displayNotes = cleanActivityNotes(a.notes);
+                const siteUrl = getActivitySiteUrl(a.notes);
                 return (
                 <li key={a.id} className="group flex items-start gap-3 rounded-xl px-2 py-2 hover:bg-muted">
                   <button
@@ -408,6 +413,11 @@ export function ItineraryTab({
                       {a.location && (
                         <a className="flex items-center gap-1 hover:text-primary" target="_blank" rel="noreferrer" href={activityLocationHref(a.location, a.notes)}>
                           <MapPin className="size-3" />{a.location}
+                        </a>
+                      )}
+                      {siteUrl && (
+                        <a className="flex items-center gap-1 text-primary hover:underline" target="_blank" rel="noreferrer" href={siteUrl}>
+                          <ExternalLink className="size-3" />Site
                         </a>
                       )}
                       {Number(a.estimated_cost) > 0 && <span>{brl(a.estimated_cost)}</span>}
@@ -732,6 +742,17 @@ export function ItineraryTab({
                   placeholder="0,00"
                   value={editForm.cost}
                   onChange={(e) => setEditForm({ ...editForm, cost: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-site">Link da página / site (opcional)</Label>
+                <Input
+                  id="edit-site"
+                  type="url"
+                  placeholder="https://..."
+                  value={editForm.site_url}
+                  onChange={(e) => setEditForm({ ...editForm, site_url: e.target.value })}
                 />
               </div>
 

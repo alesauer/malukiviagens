@@ -4,10 +4,13 @@ import {
   getActivityDocIds,
   getActivityMapsUrl,
   getActivityOrder,
+  getActivitySiteUrl,
+  normalizeExternalUrl,
   sortDayActivities,
   withActivityDocIds,
   withActivityMapsUrl,
   withActivityOrder,
+  withActivitySiteUrl,
 } from "./itinerary-order";
 
 describe("itinerary-order", () => {
@@ -27,6 +30,12 @@ describe("itinerary-order", () => {
     const withDocs = withActivityDocIds(withMap, ["doc-1", "doc-2"]);
     expect(getActivityDocIds(withDocs)).toEqual(["doc-1", "doc-2"]);
     expect(cleanActivityNotes(withDocs)).toBe("Chegar cedo");
+
+    const withSite = withActivitySiteUrl(withDocs, "restaurante.com.br/menu");
+    expect(getActivitySiteUrl(withSite)).toBe("https://restaurante.com.br/menu");
+    expect(cleanActivityNotes(withSite)).toBe("Chegar cedo");
+    expect(getActivityDocIds(withSite)).toEqual(["doc-1", "doc-2"]);
+    expect(normalizeExternalUrl("javascript:alert(1)")).toBe("");
   });
 
   it("sorts by explicit [ord:N] first and falls back to time", () => {

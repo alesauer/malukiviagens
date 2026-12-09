@@ -1172,44 +1172,60 @@ export function AddTripItemDialog({
                 </button>
               )}
 
-              {/* Linha única: Vai para a timeline? */}
-              <div className="space-y-2 border-t border-border/60 pt-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor="add-to-timeline" className="text-sm font-medium cursor-pointer">
-                    Vai para a timeline?
-                  </Label>
-                  <Switch
-                    id="add-to-timeline"
-                    checked={addToTimeline}
-                    onCheckedChange={setAddToTimeline}
-                  />
-                </div>
+              {/* Linha única: Exibir no roteiro? (oculto quando já veio de Ideias sem data ou Atividade, que já escolhe o dia/ideias acima) */}
+              {defaultDate !== "__undated__" && selectedId !== "atividade" ? (
+                <div className="space-y-2 border-t border-border/60 pt-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label htmlFor="add-to-timeline" className="text-sm font-medium cursor-pointer">
+                      Exibir no roteiro (timeline ou ideias)?
+                    </Label>
+                    <Switch
+                      id="add-to-timeline"
+                      checked={addToTimeline}
+                      onCheckedChange={setAddToTimeline}
+                    />
+                  </div>
 
-                {addToTimeline && resFields && days.length > 0 && (
+                  {addToTimeline && resFields && days.length > 0 && (
+                    <Select value={resTimelineDay} onValueChange={setResTimelineDay}>
+                      <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__from_start__">Usar data de {resFields.start.toLowerCase()}</SelectItem>
+                        {days.map((d, idx) => (
+                          <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
+                        ))}
+                        <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+
+                  {addToTimeline && ["gasto", "checklist", "documento", "emergencia"].includes(selectedId) && (
+                    <Select value={timelineDay} onValueChange={setTimelineDay}>
+                      <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {days.map((d, idx) => (
+                          <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
+                        ))}
+                        <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              ) : defaultDate === "__undated__" && resFields && days.length > 0 ? (
+                <div className="space-y-1.5 border-t border-border/60 pt-3">
+                  <Label className="text-xs text-muted-foreground">Onde exibir no roteiro</Label>
                   <Select value={resTimelineDay} onValueChange={setResTimelineDay}>
                     <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="__undated__">Ideias sem data</SelectItem>
                       <SelectItem value="__from_start__">Usar data de {resFields.start.toLowerCase()}</SelectItem>
                       {days.map((d, idx) => (
                         <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
                       ))}
-                      <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
                     </SelectContent>
                   </Select>
-                )}
-
-                {addToTimeline && ["gasto", "checklist", "documento", "emergencia"].includes(selectedId) && (
-                  <Select value={timelineDay} onValueChange={setTimelineDay}>
-                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {days.map((d, idx) => (
-                        <SelectItem key={d} value={d}>Dia {idx + 1} · {fmtLongDay(d)}</SelectItem>
-                      ))}
-                      <SelectItem value="__undated__">Sem data definida (Ideias)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
+                </div>
+              ) : null}
 
               <DialogFooter className="gap-2 pt-1">
                 <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={saving}>

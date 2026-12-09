@@ -9,7 +9,50 @@ export const MURAL_ALLOWED_MIME_TYPES = [
 
 export const MURAL_MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
-export type MuralLayoutStyle = "masonry-asymmetric" | "masonry-balanced" | "editorial";
+export type MuralLayoutStyle =
+  | "masonry-asymmetric"
+  | "masonry-balanced"
+  | "editorial"
+  | "polaroid-scrapbook"
+  | "cinema-kenburns"
+  | "bento-showcase";
+
+export const MURAL_LAYOUT_OPTIONS: Array<{
+  value: MuralLayoutStyle;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "masonry-asymmetric",
+    label: "Masonry Assimétrico",
+    description: "Colunas desalinhadas em alturas variadas",
+  },
+  {
+    value: "bento-showcase",
+    label: "Bento Grid (Apple-style)",
+    description: "Grade moderna com foto protagonista e mosaico",
+  },
+  {
+    value: "polaroid-scrapbook",
+    label: "Álbum Polaroid",
+    description: "Fotos com moldura clássica e inclinação orgânica",
+  },
+  {
+    value: "cinema-kenburns",
+    label: "Cinema Ken Burns",
+    description: "Tela cheia com zoom cinematográfico e miniaturas",
+  },
+  {
+    value: "editorial",
+    label: "Álbum Editorial",
+    description: "Destaque vertical amplo com galeria lateral",
+  },
+  {
+    value: "masonry-balanced",
+    label: "Masonry Equilibrado",
+    description: "Grade simétrica limpa em proporção uniforme",
+  },
+];
 
 export interface MuralSettings {
   enabled: boolean;
@@ -82,7 +125,16 @@ export const DEFAULT_MURAL_SETTINGS: MuralSettings = {
 
 export const MuralSettingsSchema = z.object({
   enabled: z.boolean().default(false),
-  layout: z.enum(["masonry-asymmetric", "masonry-balanced", "editorial"]).default("masonry-asymmetric"),
+  layout: z
+    .enum([
+      "masonry-asymmetric",
+      "masonry-balanced",
+      "editorial",
+      "polaroid-scrapbook",
+      "cinema-kenburns",
+      "bento-showcase",
+    ])
+    .default("masonry-asymmetric"),
   imagesPerView: z.number().int().min(4).max(12).default(7),
   rotationInterval: z.number().int().min(4).max(60).default(8),
   transitionDuration: z.number().int().min(200).max(2500).default(800),

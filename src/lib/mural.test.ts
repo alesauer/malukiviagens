@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MURAL_SETTINGS,
+  MURAL_LAYOUT_OPTIONS,
   extractGooglePhotosUrlsFromHtml,
   filterAndSortMuralImages,
   isAllowedGooglePhotosUrl,
@@ -22,6 +23,11 @@ describe("mural helpers", () => {
     expect(partial.settings.enabled).toBe(true);
     expect(partial.settings.imagesPerView).toBe(6);
     expect(partial.settings.layout).toBe("masonry-asymmetric");
+
+    for (const opt of MURAL_LAYOUT_OPTIONS) {
+      const withLayout = normalizeMuralConfig({ settings: { layout: opt.value } });
+      expect(withLayout.settings.layout).toBe(opt.value);
+    }
   });
 
   it("validates mime types and file size limits", () => {

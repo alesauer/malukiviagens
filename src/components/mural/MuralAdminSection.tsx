@@ -22,6 +22,7 @@ import {
   saveAdminMuralConfig,
 } from "@/lib/mural.functions";
 import {
+  MURAL_LAYOUT_OPTIONS,
   extensionFromMime,
   filterAndSortMuralImages,
   normalizeMuralConfig,
@@ -460,9 +461,11 @@ export function MuralAdminSection({ familyId, rawNotificationSettings }: MuralAd
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="masonry-asymmetric">Masonry Assimétrico</SelectItem>
-                  <SelectItem value="masonry-balanced">Masonry Equilibrado</SelectItem>
-                  <SelectItem value="editorial">Álbum Editorial</SelectItem>
+                  {MURAL_LAYOUT_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

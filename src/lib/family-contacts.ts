@@ -130,15 +130,16 @@ export function buildFamilyInviteContent({
   tripSummary?: string;
 }) {
   const cleanUrl = appUrl.replace(/\/+$/, "");
+  const inviteLink = `${cleanUrl}/auth?convite=${encodeURIComponent(inviteCode)}`;
   const greeting = recipientName?.trim() ? `Olá, ${recipientName.trim()}!` : "Olá!";
   const subject = `Convite para a família "${familyName}" no Maluki Viagens`;
   const lines = [
     greeting,
     "",
-    `Você foi convidado(a) para participar da família "${familyName}" no Maluki Viagens.`,
+    `Você foi convidado(a) para acompanhar as viagens da família "${familyName}" no Maluki Viagens.`,
     "",
+    `Aceitar convite (1 clique): ${inviteLink}`,
     `Código do convite: ${inviteCode}`,
-    `Acesse: ${cleanUrl}/auth`,
   ];
 
   if (tripSummary?.trim()) {
@@ -147,7 +148,7 @@ export function buildFamilyInviteContent({
 
   lines.push(
     "",
-    "Ao criar sua conta (ou entrar), informe o código acima para ter acesso às viagens da família.",
+    "Basta clicar no link acima e entrar com sua conta Google ou criar seu acesso.",
   );
 
   const textBody = lines.join("\n");

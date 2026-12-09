@@ -1,7 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +14,10 @@ import { getPublicMural } from "@/lib/mural.functions";
 import { MuralGallery } from "@/components/mural/MuralGallery";
 
 export const Route = createFileRoute("/auth")({
+  validateSearch: z.object({
+    convite: z.string().optional(),
+    invite: z.string().optional(),
+  }),
   head: () => ({
     meta: [
       { property: "og:type", content: "website" },
@@ -27,12 +33,14 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"in" | "up" | "reset">("in");
+  const search = Route.useSearch();
+  const urlInviteCode = normalizeInviteCode(search.convite || search.invite || "");
+  const [mode, setMode] = useState<"in" | "up" | "reset">(urlInviteCode ? "up" : "in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [inviteCode, setInviteCode] = useState("");
+  const [inviteCode, setInviteCode] = useState(urlInviteCode);
 
   const { data: mural } = useQuery({
     queryKey: ["public-mural"],
@@ -41,8 +49,8 @@ function AuthPage() {
     retry: false,
   });
 
-  async function completeGoogleInvite() {
-    const code = window.localStorage.getItem("maluki:pending-family-invite");
+  async function completeGoogleInvite(explicitCode?: string) {
+    const code = explicitCode || window.localStorage.getItem("maluki:pending-family-invite");
     if (!code) { navigate({ to: "/meu-mundo" }); return; }
     const { error } = await supabase.rpc("join_family", { _code: code });
     if (error) {
@@ -52,17 +60,24 @@ function AuthPage() {
       return;
     }
     window.localStorage.removeItem("maluki:pending-family-invite");
-    toast.success("Você entrou na família!");
-    navigate({ to: "/meu-mundo" });
+    toast.success("Convite aceito! Você já está na família.");
+    navigate({ to: "/viagens" });
   }
+
+  useEffect(() => {
+    if (urlInviteCode) {
+      setInviteCode(urlInviteCode);
+      setMode((prev) => (prev === "reset" ? prev : "up"));
+    }
+  }, [urlInviteCode]);
 
   useEffect(() => {
     let active = true;
     void supabase.auth.getUser().then(({ data }) => {
-      if (active && data.user) void completeGoogleInvite();
+      if (active && data.user) void completeGoogleInvite(urlInviteCode || undefined);
     });
     return () => { active = false; };
-  }, []);
+  }, [urlInviteCode]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -71,6 +86,15 @@ function AuthPage() {
       if (mode === "in") {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        const normalized = normalizeInviteCode(inviteCode);
+        if (normalized) {
+          const { error: joinErr } = await supabase.rpc("join_family", { _code: normalized });
+          if (!joinErr) {
+            toast.success("Convite aceito! Você já está acompanhando a viagem.");
+            navigate({ to: "/viagens" });
+            return;
+          }
+        }
         navigate({ to: "/meu-mundo" });
       } else if (mode === "up") {
         const { error } = await supabase.auth.signUp({
@@ -98,7 +122,7 @@ function AuthPage() {
   }
 
   async function google() {
-    const code = mode === "up" ? normalizeInviteCode(inviteCode) : "";
+    const code = normalizeInviteCode(inviteCode);
     if (code) window.localStorage.setItem("maluki:pending-family-invite", code);
     else window.localStorage.removeItem("maluki:pending-family-invite");
     const { error } = await supabase.auth.signInWithOAuth({
@@ -124,15 +148,34 @@ function AuthPage() {
             Maluki<span className="text-accent">.</span>
           </Link>
           <h1 className="mt-8 text-3xl font-semibold">
-            {mode === "in" ? "Bem-vindo de volta" : mode === "up" ? "Criar sua conta" : "Recuperar senha"}
+            {urlInviteCode && mode !== "reset"
+              ? "Aceitar convite"
+              : mode === "in"
+                ? "Bem-vindo de volta"
+                : mode === "up"
+                  ? "Criar sua conta"
+                  : "Recuperar senha"}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {mode === "reset" ? "Enviaremos um link para seu e-mail." : "Planeje, organize e reviva suas viagens."}
+            {mode === "reset"
+              ? "Enviaremos um link para seu e-mail."
+              : urlInviteCode
+                ? "Entre com sua conta Google ou crie seu acesso abaixo para acompanhar a viagem."
+                : "Planeje, organize e reviva suas viagens."}
           </p>
+
+          {urlInviteCode && mode !== "reset" && (
+            <div className="mt-4 flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+              <Sparkles className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>
+                Convite detectado automaticamente (<strong className="font-semibold">{urlInviteCode}</strong>). Não precisa digitar o código.
+              </span>
+            </div>
+          )}
 
           {mode !== "reset" && (
             <>
-              {mode === "up" && (
+              {mode === "up" && !urlInviteCode && (
                 <div className="mt-6 space-y-1.5">
                   <Label htmlFor="invite-code">Código de convite da família (opcional)</Label>
                   <Input id="invite-code" autoComplete="off" placeholder="Código recebido" value={inviteCode} onChange={(e) => setInviteCode(normalizeInviteCode(e.target.value))} />

@@ -252,12 +252,25 @@ export function buildPersonalizedWhatsAppMessage({
           line += ` — _${a.notes}_`;
         }
         parts.push(line);
-        if (a.documents && a.documents.length > 0) {
-          for (const doc of a.documents) {
-            parts.push(`  📎 ${doc.title}: ${doc.url}`);
+      });
+
+      const attachedDocs: Array<{ title: string; url: string; activityTitle: string }> = [];
+      const seenUrls = new Set<string>();
+      for (const a of activities) {
+        for (const doc of a.documents || []) {
+          if (!seenUrls.has(doc.url)) {
+            seenUrls.add(doc.url);
+            attachedDocs.push({ ...doc, activityTitle: a.title });
           }
         }
-      });
+      }
+
+      if (attachedDocs.length > 0) {
+        parts.push("", "📎 *Documentos das atividades:*");
+        for (const doc of attachedDocs) {
+          parts.push(`• ${doc.title} (${doc.activityTitle}): ${doc.url}`);
+        }
+      }
     }
 
     if (suffix) {

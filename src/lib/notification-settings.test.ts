@@ -4,6 +4,7 @@ import {
   buildPersonalizedWhatsAppMessage,
   DEFAULT_NOTIFICATION_SETTINGS,
 } from "./notification-settings";
+import { buildShortDocUrl, signShortDocToken, verifyShortDocToken } from "./short-doc-link";
 
 describe("notification-settings", () => {
   it("mergeNotificationSettings handles undefined and null gracefully", () => {
@@ -87,17 +88,36 @@ describe("notification-settings", () => {
           time: "09:30",
           location: "Piazza del Colosseo",
           notes: "Ingressos comprados online",
-          documents: [{ title: "Ingresso Coliseu", url: "https://viagens.gooses.cc/doc/123" }],
+          documents: [{ title: "Ingresso Coliseu", url: "http://viagens.gooses.cc/d/123?k=abc.def123456789" }],
+        },
+        {
+          title: "Fórum Romano",
+          time: "14:00",
         },
       ],
       date: "2026-10-02",
     });
 
     expect(msg).toContain("Coliseu");
-    expect(msg).toContain("Ingresso Coliseu: https://viagens.gooses.cc/doc/123");
     expect(msg).toContain("*09:30*");
     expect(msg).toContain("Piazza del Colosseo");
     expect(msg).toContain("Ingressos comprados online");
+    expect(msg).toContain("📎 *Documentos das atividades:*");
+    expect(msg).toContain("• Ingresso Coliseu (Coliseu): http://viagens.gooses.cc/d/123?k=abc.def123456789");
+    expect(msg.indexOf("📎 *Documentos das atividades:*")).toBeGreaterThan(msg.indexOf("Fórum Romano"));
+  });
+
+  it("generates and verifies short signed document URLs", () => {
+    const docId = "11111111-1111-1111-1111-111111111111";
+    const now = 1_700_000_000_000;
+    const token = signShortDocToken(docId, 3600, now);
+    expect(verifyShortDocToken(docId, token, now + 1000)).toBe(true);
+    expect(verifyShortDocToken(docId, token, now + 4_000_000)).toBe(false);
+    expect(verifyShortDocToken("22222222-2222-2222-2222-222222222222", token, now + 1000)).toBe(false);
+
+    const shortUrl = buildShortDocUrl("http://viagens.gooses.cc", docId);
+    expect(shortUrl.startsWith(`http://viagens.gooses.cc/d/${docId}?k=`)).toBe(true);
+    expect(shortUrl.length).toBeLessThan(95);
   });
 
   it("buildPersonalizedWhatsAppMessage formats lembrete_viagem with days left and checklist warning", () => {

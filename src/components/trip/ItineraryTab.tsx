@@ -534,6 +534,9 @@ export function ItineraryTab({
               const TypeIcon = getActivityTypeIcon(a, res);
               const cleanNotes = cleanActivityNotes(a.notes);
               const siteUrl = getActivitySiteUrl(a.notes);
+              const directDocsCount = getActivityDocIds(a.notes).length;
+              const matchedDocsCount =
+                directDocsCount + (matchingRes ? docs.filter((d) => d.reservation_id === matchingRes.id).length : 0);
 
               return (
                 <li
@@ -571,6 +574,12 @@ export function ItineraryTab({
                     )}
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground pt-0.5">
+                      {a.time && (
+                        <span className="flex items-center gap-1">
+                          <Clock className="size-3 shrink-0" />
+                          <span>{a.time.slice(0, 5)}</span>
+                        </span>
+                      )}
                       {a.location && (
                         <a
                           className="flex items-center gap-1 hover:text-primary transition-colors"
@@ -599,6 +608,18 @@ export function ItineraryTab({
                         </span>
                       )}
                       {Number(a.estimated_cost) > 0 && <span>{brl(a.estimated_cost)}</span>}
+                      {matchedDocsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void openTimelineItem(a)}
+                          className="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer"
+                        >
+                          <Paperclip className="size-3" />
+                          <span>
+                            {matchedDocsCount} {matchedDocsCount === 1 ? "anexo" : "anexos"}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
 

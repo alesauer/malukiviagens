@@ -482,21 +482,26 @@ export function AddTripItemDialog({
           const { error: actErr } = await supabase.from("activities").insert(
             entries.map((entry) => {
               const baseEntryNotes = [entry.notes, resForm.notes.trim(), `[ref:${row.id}]`].filter(Boolean).join(" ");
+              let entryNotes: string | null = baseEntryNotes || null;
+              if (values.maps_url.trim()) {
+                entryNotes = withActivityMapsUrl(entryNotes, values.maps_url);
+              }
+              if (resForm.site_url.trim()) {
+                entryNotes = withActivitySiteUrl(entryNotes, resForm.site_url);
+              }
               return {
                 trip_id: tripId,
                 family_id: familyId,
                 ...entry,
-                notes: resForm.site_url.trim()
-                  ? withActivitySiteUrl(baseEntryNotes, resForm.site_url)
-                  : baseEntryNotes,
+                notes: entryNotes,
               };
             }),
           );
           if (actErr) throw actErr;
-          qc.invalidateQueries({ queryKey: ["activities", tripId] });
+          await qc.invalidateQueries({ queryKey: ["activities", tripId] });
         }
 
-        qc.invalidateQueries({ queryKey: ["reservations", tripId] });
+        await qc.invalidateQueries({ queryKey: ["reservations", tripId] });
         void notifyTripUpdated(tripId, `Nova reserva: ${resForm.title.trim()}`);
         toast.success(addToTimeline ? "Reserva salva e adicionada à timeline!" : "Reserva salva!");
       } else if (selectedId === "gasto") {

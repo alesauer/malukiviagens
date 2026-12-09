@@ -34,6 +34,8 @@ export function PushNotificationCard({ isAdmin = true }: { isAdmin?: boolean }) 
   const testPushFn = useServerFn(testPushNotification);
 
   const [supported, setSupported] = useState(false);
+  const [isIosDevice, setIsIosDevice] = useState(false);
+  const [isStandaloneMode, setIsStandaloneMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -52,8 +54,23 @@ export function PushNotificationCard({ isAdmin = true }: { isAdmin?: boolean }) 
   }
 
   async function refreshStatus() {
-    const isBrowserSupported =
-      typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const hasWindow = typeof window !== "undefined";
+    const ua = hasWindow ? navigator.userAgent : "";
+    const ios = /iPad|iPhone|iPod/.test(ua) || (hasWindow && navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const standalone =
+      hasWindow &&
+      (window.matchMedia?.("(display-mode: standalone)").matches ||
+        Boolean((navigator as unknown as { standalone?: boolean }).standalone));
+    setIsIosDevice(ios);
+    setIsStandaloneMode(standalone);
+
+    const hasSW = hasWindow && "serviceWorker" in navigator;
+    const hasPush =
+      hasWindow &&
+      ("PushManager" in window ||
+        (typeof ServiceWorkerRegistration !== "undefined" && "pushManager" in ServiceWorkerRegistration.prototype));
+    const hasNotif = hasWindow && "Notification" in window;
+    const isBrowserSupported = hasSW && hasPush && hasNotif;
     setSupported(isBrowserSupported);
 
     try {
@@ -221,9 +238,27 @@ export function PushNotificationCard({ isAdmin = true }: { isAdmin?: boolean }) 
           <code className="font-mono">VAPID_SUBJECT</code> no servidor (Dokploy) para habilitar os envios Push.
         </div>
       ) : !supported ? (
-        <p className="text-xs text-muted-foreground">
-          Este navegador não suporta Web Push. No iPhone/iPad, adicione o app à Tela de Início primeiro.
-        </p>
+        <div className="rounded-xl border border-border/70 bg-secondary/40 p-3 text-xs text-muted-foreground space-y-1.5">
+          {isIosDevice && !isStandaloneMode ? (
+            <>
+              <p className="font-semibold text-foreground">No iPhone, é necessário abrir pela Tela de Início:</p>
+              <ol className="list-decimal pl-4 space-y-0.5">
+                <li>Abra <strong>https://viagens.gooses.cc</strong> no <strong>Safari</strong> (não no Chrome).</li>
+                <li>Toque em <strong>Compartilhar (⬆️)</strong> → <strong>Adicionar à Tela de Início</strong>.</li>
+                <li>Feche o Safari e <strong>abra o Maluki pelo ícone da Tela de Início</strong>.</li>
+              </ol>
+            </>
+          ) : isIosDevice ? (
+            <p>
+              Este modo no iPhone ainda não liberou Web Push. Certifique-se de ter adicionado à Tela de Início pelo{" "}
+              <strong>Safari</strong> (fora da navegação privada) e atualizado o app.
+            </p>
+          ) : (
+            <p>
+              Este navegador não suporta Web Push neste contexto (verifique se está em HTTPS e fora do modo anônimo).
+            </p>
+          )}
+        </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           {deviceSubscribed ? (

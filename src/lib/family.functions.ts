@@ -484,7 +484,7 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
 
     const { data: fam, error: famErr } = await serviceDb
       .from("families")
-      .select("id, name, invite_code, webhook_enabled, webhook_url, notification_settings")
+      .select("id, name, invite_code, webhook_enabled, webhook_url, webhook_secret, notification_settings")
       .eq("id", data.familyId)
       .single();
 
@@ -616,9 +616,15 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
     let whatsappSent = false;
     if (normalizedPhone && fam.webhook_enabled && fam.webhook_url) {
       const evoResult = await dispatchWhatsAppViaConfig({
-        webhookUrl: fam.webhook_url,
-        notificationSettings: fam.notification_settings,
-        phone: normalizedPhone,
+        url: fam.webhook_url,
+        secret: fam.webhook_secret,
+        recipients: [
+          {
+            name: resolvedName || undefined,
+            email: resolvedEmail,
+            phone: normalizedPhone,
+          },
+        ],
         text: textBody,
       });
       whatsappSent = evoResult.ok;

@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { FamilyNotificationSettings } from "@/lib/notification-settings";
 import { applyPendingInvitePermissions } from "@/lib/family.functions";
 import { normalizePendingInvites } from "@/lib/family-contacts";
+import { normalizeWhatsApp } from "@/lib/phone";
 
 export type Family = {
   id: string;
@@ -41,10 +42,15 @@ export function useFamily() {
       const fam = row.families as unknown as Record<string, any>;
       const { data: p } = await supabase.from("profiles").select("full_name, email, phone").eq("id", u.user.id).maybeSingle();
       const userEmail = (p?.email || u.user.email || "").trim().toLowerCase();
+      const userPhone = normalizeWhatsApp(p?.phone || "");
       const ns = fam.notification_settings as Record<string, unknown> | null | undefined;
-      if (userEmail && ns && Array.isArray(ns["pendingInvites"])) {
+      if ((userEmail || userPhone) && ns && Array.isArray(ns["pendingInvites"])) {
         const pending = normalizePendingInvites(ns["pendingInvites"]);
-        if (pending.some((inv) => inv.email === userEmail)) {
+        if (
+          pending.some(
+            (inv) => (userEmail && inv.email === userEmail) || (userPhone && inv.phone === userPhone),
+          )
+        ) {
           await applyPendingInvitePermissions({ data: { familyId: fam.id } }).catch(() => null);
         }
       }

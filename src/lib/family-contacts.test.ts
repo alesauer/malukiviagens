@@ -69,19 +69,24 @@ describe("family-contacts", () => {
     expect(result.mailtoUrl).toContain("mailto:ana%40exemplo.com");
   });
 
-  it("normalizes pending invites with email lowercase and trip permissions", () => {
+  it("normalizes pending invites with email or phone and trip permissions", () => {
     const pending = normalizePendingInvites([
       {
         email: "ANA@Exemplo.com",
         allTripsAccess: false,
         allowedTripIds: ["11111111-1111-1111-1111-111111111111"],
       },
+      {
+        phone: "(31) 98419-7636",
+        allTripsAccess: true,
+      },
       { email: "invalido" },
     ]);
 
-    expect(pending).toHaveLength(1);
+    expect(pending).toHaveLength(2);
     expect(pending[0].email).toBe("ana@exemplo.com");
     expect(pending[0].allTripsAccess).toBe(false);
     expect(pending[0].allowedTripIds).toEqual(["11111111-1111-1111-1111-111111111111"]);
+    expect(pending[1].phone).toBe("+5531984197636");
   });
 });

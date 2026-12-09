@@ -503,13 +503,15 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
     const resolvedName = (data.name || matchedContact?.name || "").trim();
     const normalizedPhone = normalizeWhatsApp(data.phone || matchedContact?.phone || "");
 
-    if (!resolvedEmail) {
-      throw new Error("Informe o e-mail de destino (ou selecione um celular de contato que já tenha e-mail).");
+    if (!normalizedPhone && !resolvedEmail) {
+      throw new Error("Informe o celular/WhatsApp (ou o e-mail) de destino.");
     }
 
-    const emailCheck = z.string().email().safeParse(resolvedEmail);
-    if (!emailCheck.success) {
-      throw new Error("Informe um endereço de e-mail válido.");
+    if (resolvedEmail) {
+      const emailCheck = z.string().email().safeParse(resolvedEmail);
+      if (!emailCheck.success) {
+        throw new Error("Informe um endereço de e-mail válido.");
+      }
     }
 
     const effectiveAllowedIds = data.allTripsAccess ? [] : data.allowedTripIds;
@@ -531,14 +533,17 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
       }
     }
 
-    // Persiste permissões pendentes do convite por e-mail
+    // Persiste permissões pendentes do convite por celular e/ou e-mail
     const existingPending = normalizePendingInvites(ns["pendingInvites"]).filter(
-      (p) => p.email !== resolvedEmail,
+      (p) =>
+        !(resolvedEmail && p.email === resolvedEmail) &&
+        !(normalizedPhone && p.phone === normalizedPhone),
     );
     const nextPending = [
       ...existingPending,
       {
-        email: resolvedEmail,
+        email: resolvedEmail || undefined,
+        phone: normalizedPhone || undefined,
         allTripsAccess: data.allTripsAccess,
         allowedTripIds: effectiveAllowedIds,
         createdAt: new Date().toISOString(),
@@ -569,7 +574,7 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
     let emailMethod: "resend" | "supabase" | "manual" = "manual";
 
     const resendKey = process.env["RESEND_API_KEY"];
-    if (resendKey) {
+    if (resolvedEmail && resendKey) {
       try {
         const res = await fetch("https://api.resend.com/emails", {
           method: "POST",
@@ -594,7 +599,7 @@ export const sendFamilyInvite = createServerFn({ method: "POST" })
       }
     }
 
-    if (!emailSent) {
+    if (resolvedEmail && !emailSent) {
       try {
         const { error: inviteErr } = await serviceDb.auth.admin.inviteUserByEmail(resolvedEmail, {
           data: {
@@ -663,9 +668,13 @@ export const applyPendingInvitePermissions = createServerFn({ method: "POST" })
     if (!callerId) return { applied: false };
 
     const serviceDb = getServiceSupabase();
-    const { data: userRes } = await serviceDb.auth.admin.getUserById(callerId);
-    const userEmail = userRes?.user?.email?.trim().toLowerCase();
-    if (!userEmail) return { applied: false };
+    const [{ data: userRes }, { data: profile }] = await Promise.all([
+      serviceDb.auth.admin.getUserById(callerId),
+      serviceDb.from("profiles").select("email, phone").eq("id", callerId).maybeSingle(),
+    ]);
+    const userEmail = (profile?.email || userRes?.user?.email || "").trim().toLowerCase();
+    const userPhone = normalizeWhatsApp(profile?.phone || "");
+    if (!userEmail && !userPhone) return { applied: false };
 
     const { data: fam } = await serviceDb
       .from("families")
@@ -680,7 +689,9 @@ export const applyPendingInvitePermissions = createServerFn({ method: "POST" })
     if (!ns) return { applied: false };
 
     const pending = normalizePendingInvites(ns["pendingInvites"]);
-    const match = pending.find((p) => p.email === userEmail);
+    const match = pending.find(
+      (p) => (userEmail && p.email === userEmail) || (userPhone && p.phone === userPhone),
+    );
     if (!match) return { applied: false };
 
     await serviceDb
@@ -692,7 +703,7 @@ export const applyPendingInvitePermissions = createServerFn({ method: "POST" })
       .eq("family_id", data.familyId)
       .eq("user_id", callerId);
 
-    const remaining = pending.filter((p) => p.email !== userEmail);
+    const remaining = pending.filter((p) => p !== match);
     await serviceDb
       .from("families")
       .update({

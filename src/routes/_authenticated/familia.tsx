@@ -175,16 +175,14 @@ function FamilyPage() {
         },
       });
       setLastInviteResult(res);
-      if (res.emailSent) {
-        toast.success(
-          res.whatsappSent
-            ? `Convite enviado para ${res.resolvedEmail} e WhatsApp com o código!`
-            : `Convite enviado para ${res.resolvedEmail} com o código!`,
-        );
+      if (res.whatsappSent && res.emailSent) {
+        toast.success(`Convite enviado no WhatsApp e para ${res.resolvedEmail} com o código!`);
+      } else if (res.whatsappSent) {
+        toast.success("Convite enviado pelo WhatsApp com o código!");
+      } else if (res.emailSent) {
+        toast.success(`Convite enviado para ${res.resolvedEmail} com o código!`);
       } else {
-        toast.info(
-          `SMTP não configurado no servidor. Use o botão abaixo para enviar o convite para ${res.resolvedEmail}.`,
-        );
+        toast.info("Use o botão abaixo para enviar o convite pelo WhatsApp.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao enviar convite.");
@@ -260,25 +258,25 @@ function FamilyPage() {
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1">
-              <Label htmlFor="invite-phone" className="text-xs">Celular</Label>
+              <Label htmlFor="invite-phone" className="text-xs">Celular / WhatsApp *</Label>
               <Input
                 id="invite-phone"
                 value={invitePhone}
                 onChange={(e) => handleInvitePhoneChange(e.target.value)}
                 placeholder="(11) 99999-9999"
+                required
                 className="rounded-xl"
               />
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="invite-email" className="text-xs">E-mail de destino *</Label>
+              <Label htmlFor="invite-email" className="text-xs">E-mail (opcional)</Label>
               <Input
                 id="invite-email"
                 type="email"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="pessoa@exemplo.com"
-                required
                 className="rounded-xl"
               />
             </div>
@@ -352,20 +350,22 @@ function FamilyPage() {
               {sendingInvite ? "Enviando convite..." : "Enviar convite"}
             </Button>
 
-            {lastInviteResult && !lastInviteResult.emailSent && (
+            {lastInviteResult && !lastInviteResult.whatsappSent && (
               <>
-                <Button asChild type="button" variant="outline" className="rounded-xl gap-1.5">
-                  <a href={lastInviteResult.mailtoUrl}>
-                    <Mail className="size-4 text-primary" />
-                    Abrir no app de E-mail
-                  </a>
-                </Button>
                 <Button asChild type="button" variant="outline" className="rounded-xl gap-1.5">
                   <a href={lastInviteResult.whatsappShareUrl} target="_blank" rel="noreferrer">
                     <MessageSquare className="size-4 text-emerald-600" />
                     Enviar no WhatsApp
                   </a>
                 </Button>
+                {lastInviteResult.resolvedEmail && !lastInviteResult.emailSent && (
+                  <Button asChild type="button" variant="outline" className="rounded-xl gap-1.5">
+                    <a href={lastInviteResult.mailtoUrl}>
+                      <Mail className="size-4 text-primary" />
+                      Abrir no app de E-mail
+                    </a>
+                  </Button>
+                )}
               </>
             )}
           </div>

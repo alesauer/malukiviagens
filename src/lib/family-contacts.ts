@@ -26,14 +26,16 @@ export const FamilyContactSchema = z.object({
 export const FamilyContactsListSchema = z.array(FamilyContactSchema);
 
 export interface PendingFamilyInvite {
-  email: string;
+  email?: string;
+  phone?: string;
   allTripsAccess: boolean;
   allowedTripIds: string[];
   createdAt: string;
 }
 
 export const PendingFamilyInviteSchema = z.object({
-  email: z.string().trim().email(),
+  email: z.string().trim().email().optional().or(z.literal("")),
+  phone: z.string().trim().optional().default(""),
   allTripsAccess: z.boolean().default(true),
   allowedTripIds: z.array(z.string().uuid()).default([]),
   createdAt: z.string().default(() => new Date().toISOString()),
@@ -44,10 +46,11 @@ export function normalizePendingInvites(raw: unknown): PendingFamilyInvite[] {
   const out: PendingFamilyInvite[] = [];
   for (const item of raw) {
     const parsed = PendingFamilyInviteSchema.safeParse(item);
-    if (parsed.success) {
+    if (parsed.success && (parsed.data.email || parsed.data.phone)) {
       out.push({
         ...parsed.data,
-        email: parsed.data.email.toLowerCase(),
+        email: parsed.data.email ? parsed.data.email.toLowerCase() : undefined,
+        phone: parsed.data.phone ? normalizeWhatsApp(parsed.data.phone) : undefined,
       });
     }
   }

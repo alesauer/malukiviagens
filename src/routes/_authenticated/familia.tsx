@@ -1,19 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Crown, Plane, CheckCircle2, Loader2, MessageSquare, Mail, Phone, Pencil, Send, UserPlus, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useFamily } from "@/lib/family";
 import { removeFamilyMember, sendFamilyInvite } from "@/lib/family.functions";
-import { findContactByPhone, normalizeFamilyContacts, type FamilyContact } from "@/lib/family-contacts";
+import { findContactByPhone, normalizeFamilyContacts } from "@/lib/family-contacts";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,7 +27,6 @@ import {
 import { MemberTripAccessModal, type MemberAccessData } from "@/components/family/MemberTripAccessModal";
 import { EditMemberContactModal, type MemberContactData } from "@/components/family/EditMemberContactModal";
 import { AddFamilyMemberModal } from "@/components/family/AddFamilyMemberModal";
-import { FamilyContactsSection } from "@/components/family/FamilyContactsSection";
 import { formatPhoneDisplay } from "@/lib/phone";
 
 export const Route = createFileRoute("/_authenticated/familia")({
@@ -54,18 +53,12 @@ function FamilyPage() {
   const [selectedContact, setSelectedContact] = useState<MemberContactData | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
-  const [initialMemberContact, setInitialMemberContact] = useState<{
-    name?: string;
-    email?: string;
-    phone?: string;
-  } | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<{ userId: string; name: string; isSelf: boolean } | null>(null);
   const [removing, setRemoving] = useState(false);
   const runRemoveMember = useServerFn(removeFamilyMember);
   const runSendInvite = useServerFn(sendFamilyInvite);
 
   // Estados do formulário "Enviar convite"
-  const inviteSectionRef = useRef<HTMLElement | null>(null);
   const [invitePhone, setInvitePhone] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteName, setInviteName] = useState("");
@@ -125,16 +118,6 @@ function FamilyPage() {
     const ns = (family?.notification_settings as Record<string, unknown> | null) ?? null;
     return normalizeFamilyContacts(ns?.["contacts"]);
   }, [family]);
-
-  const memberEmails = useMemo(
-    () =>
-      new Set(
-        members
-          .map((m) => m.email?.toLowerCase())
-          .filter((e): e is string => Boolean(e)),
-      ),
-    [members],
-  );
 
   if (!family) return null;
 
@@ -223,7 +206,7 @@ function FamilyPage() {
       )}
 
       {/* Convidar Alguém */}
-      <section ref={inviteSectionRef} className="rounded-2xl border bg-card p-4 sm:p-6 shadow-soft space-y-5">
+      <section className="rounded-2xl border bg-card p-4 sm:p-6 shadow-soft space-y-5">
         <div>
           <h2 className="text-xl font-semibold">Convidar alguém</h2>
           <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
@@ -372,66 +355,6 @@ function FamilyPage() {
         </form>
       </section>
 
-      {/* Agenda de Contatos (CRUD + Adicionar à Família) */}
-      <FamilyContactsSection
-        familyId={family.id}
-        contacts={contacts}
-        memberEmails={memberEmails}
-        isAdmin={family.role === "admin"}
-        onAddAsMember={(contact: FamilyContact) => {
-          setInitialMemberContact({
-            name: contact.name,
-            email: contact.email,
-            phone: contact.phone,
-          });
-          setAddMemberOpen(true);
-        }}
-        onPrefillInvite={(contact: FamilyContact) => {
-          setInvitePhone(contact.phone);
-          setInviteEmail(contact.email);
-          setInviteName(contact.name);
-          setLastInviteResult(null);
-          inviteSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }}
-      />
-
-      {/* Card de Destaque: Notificações de Viagens por WhatsApp */}
-      <section className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-4 sm:p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <MessageSquare className="size-5" />
-            </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-semibold text-foreground">
-                Notificações por WhatsApp e E-mail
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Cadastre o WhatsApp e E-mail dos membros para envio de lembretes e alertas automáticos das viagens vinculadas via n8n.
-              </p>
-            </div>
-          </div>
-          <Button
-            size="sm"
-            className="rounded-xl text-xs h-9 gap-1.5 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white"
-            onClick={() => {
-              const myProfile = members.find((m) => m.user_id === family.userId);
-              setSelectedContact({
-                userId: family.userId,
-                name: myProfile?.name || family.userName,
-                email: myProfile?.email || family.userEmail,
-                phone: myProfile?.phone || family.userPhone,
-                isSelf: true,
-              });
-              setContactModalOpen(true);
-            }}
-          >
-            <Pencil className="size-3.5" />
-            Meu WhatsApp & Contato
-          </Button>
-        </div>
-      </section>
-
       {/* Membros e Permissões de Viagem */}
       <section className="rounded-2xl border bg-card p-4 sm:p-6 shadow-soft space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -452,10 +375,7 @@ function FamilyPage() {
                 type="button"
                 size="sm"
                 className="rounded-full gap-1.5 h-8 text-xs"
-                onClick={() => {
-                  setInitialMemberContact(null);
-                  setAddMemberOpen(true);
-                }}
+                onClick={() => setAddMemberOpen(true)}
               >
                 <UserPlus className="size-3.5" />
                 <span>Novo membro</span>
@@ -639,14 +559,10 @@ function FamilyPage() {
       {/* Modal para adicionar novo membro com alerta WhatsApp */}
       <AddFamilyMemberModal
         open={addMemberOpen}
-        onOpenChange={(next) => {
-          setAddMemberOpen(next);
-          if (!next) setInitialMemberContact(null);
-        }}
+        onOpenChange={setAddMemberOpen}
         familyId={family.id}
         familyName={family.name}
         webhookEnabled={Boolean(family.webhook_enabled && family.webhook_url)}
-        initialContact={initialMemberContact}
         onAdded={() => {
           qc.invalidateQueries({ queryKey: ["members", family.id] });
           qc.invalidateQueries({ queryKey: ["family"] });

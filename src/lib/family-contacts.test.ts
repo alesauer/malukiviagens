@@ -62,10 +62,12 @@ describe("family-contacts", () => {
       tripSummary: "Gramado, Orlando 2027",
     });
 
-    expect(result.subject).toContain("Família Maluki");
+    expect(result.subject).toContain("Gramado, Orlando 2027");
+    expect(result.textBody).toContain("Olá, Ana!");
     expect(result.textBody).toContain("MLK-1234");
     expect(result.textBody).toContain("Gramado, Orlando 2027");
     expect(result.textBody).toContain("https://viagens.gooses.cc/auth?convite=MLK-1234");
+    expect(result.textBody).toContain("Aproveite!!");
     expect(result.mailtoUrl).toContain("mailto:ana%40exemplo.com");
   });
 

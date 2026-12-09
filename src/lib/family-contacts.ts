@@ -132,24 +132,22 @@ export function buildFamilyInviteContent({
   const cleanUrl = appUrl.replace(/\/+$/, "");
   const inviteLink = `${cleanUrl}/auth?convite=${encodeURIComponent(inviteCode)}`;
   const greeting = recipientName?.trim() ? `Olá, ${recipientName.trim()}!` : "Olá!";
-  const subject = `Convite para a família "${familyName}" no Maluki Viagens`;
+  const hasSpecificTrip =
+    Boolean(tripSummary?.trim()) && tripSummary?.trim() !== "Todas as viagens da família";
+  const tripName = hasSpecificTrip ? tripSummary!.trim() : familyName;
+  const subject = `Convite para a viagem ${tripName} no Maluki Viagens`;
   const lines = [
     greeting,
     "",
-    `Você foi convidado(a) para acompanhar as viagens da família "${familyName}" no Maluki Viagens.`,
+    `Você foi convidado(a) para participar da viagem ${tripName} no Maluki Viagens.`,
     "",
-    `Aceitar convite (1 clique): ${inviteLink}`,
-    `Código do convite: ${inviteCode}`,
+    `Acesse: ${inviteLink}`,
+    `Código: ${inviteCode}`,
+    "",
+    "Ao criar sua conta (ou entrar), use o link ou informe o código acima para ter acesso às viagens da família.",
+    `A partir de agora você receberá tudo sobre a viagem ${tripName} pelo WhatsApp.`,
+    "Aproveite!!",
   ];
-
-  if (tripSummary?.trim()) {
-    lines.push(`Viagens liberadas: ${tripSummary.trim()}`);
-  }
-
-  lines.push(
-    "",
-    "Basta clicar no link acima e entrar com sua conta Google ou criar seu acesso.",
-  );
 
   const textBody = lines.join("\n");
   const to = recipientEmail?.trim() ? encodeURIComponent(recipientEmail.trim()) : "";

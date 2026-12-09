@@ -174,7 +174,8 @@ export function buildPersonalizedWhatsAppMessage({
       `👨‍👩‍👧‍👦 *Família:* ${familyName}\n` +
       `📍 *Destino exemplo:* ${trip.destination || "Gramado, RS"}\n` +
       `📅 *Período:* ${periodStr}${daysCount}\n\n` +
-      `✅ Seus alertas estão ativos e prontos para o WhatsApp!`
+      `✅ Seus alertas estão ativos e prontos para o WhatsApp!\n\n` +
+      `🔗 Acesse: https://viagens.gooses.cc`
     );
   }
 
@@ -210,6 +211,10 @@ export function buildPersonalizedWhatsAppMessage({
 
     if (suffix) {
       parts.push("", suffix);
+    }
+
+    if (!parts.join("\n").includes("viagens.gooses.cc")) {
+      parts.push("🔗 Acesse: https://viagens.gooses.cc");
     }
 
     if (weatherText?.trim()) {
@@ -285,6 +290,10 @@ export function buildPersonalizedWhatsAppMessage({
       parts.push("", suffix);
     }
 
+    if (!suffix.includes("viagens.gooses.cc")) {
+      parts.push("🔗 Acesse: https://viagens.gooses.cc");
+    }
+
     if (weatherText?.trim()) {
       parts.push("", weatherText.trim());
     }
@@ -326,6 +335,10 @@ export function buildPersonalizedWhatsAppMessage({
       parts.push("", suffix);
     }
 
+    if (!parts.join("\n").includes("viagens.gooses.cc")) {
+      parts.push("🔗 Acesse: https://viagens.gooses.cc");
+    }
+
     if (weatherText?.trim()) {
       parts.push("", weatherText.trim());
     }
@@ -352,6 +365,10 @@ export function buildPersonalizedWhatsAppMessage({
 
   if (suffix) {
     parts.push("", suffix);
+  }
+
+  if (!suffix.includes("viagens.gooses.cc")) {
+    parts.push("🔗 Acesse: https://viagens.gooses.cc");
   }
 
   return parts.join("\n");

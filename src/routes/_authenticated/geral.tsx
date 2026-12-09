@@ -294,7 +294,8 @@ function GeralPage() {
       `📅 *Período:* 20/11/2026 até 25/11/2026 (6 dias)\n` +
       `🏷️ *Tipo:* Férias\n` +
       `💰 *Orçamento:* R$ 3500.00\n\n` +
-      `🌟 Acesse o Maluki Viagens para planejar o roteiro e o checklist juntos!`,
+      `🌟 Acesse o Maluki Viagens para planejar o roteiro e o checklist juntos!\n` +
+      `🔗 Acesse: https://viagens.gooses.cc`,
   };
 
   function handleCopyPayload() {

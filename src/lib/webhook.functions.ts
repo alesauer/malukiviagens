@@ -197,7 +197,8 @@ export function buildTripWhatsAppMessage({
       `👨‍👩‍👧‍👦 *Família:* ${familyName}\n` +
       `📍 *Destino exemplo:* ${trip.destination || "Gramado, RS"}\n` +
       `📅 *Período exemplo:* ${periodStr}${daysText}\n\n` +
-      `✅ Sua integração com o WhatsApp está funcionando e pronta para enviar os alertas de viagens!`
+      `✅ Sua integração com o WhatsApp está funcionando e pronta para enviar os alertas de viagens!\n\n` +
+      `🔗 Acesse: https://viagens.gooses.cc`
     );
   }
 
@@ -222,6 +223,7 @@ export function buildTripWhatsAppMessage({
       `*Atividades planejadas:*\n` +
       actsList +
       `\n\n🌟 Tenham um excelente dia de viagem!` +
+      `\n🔗 Acesse: https://viagens.gooses.cc` +
       (weatherText?.trim() ? `\n\n${weatherText.trim()}` : "")
     );
   }
@@ -245,7 +247,8 @@ export function buildTripWhatsAppMessage({
       `📍 *Destino:* ${trip.destination || "Não informado"}\n` +
       `📅 *Início:* ${pad(trip.start_date)}` +
       tipBlock +
-      `\n\n📋 Não esqueça de conferir o checklist de malas e reservas no Maluki Viagens!`
+      `\n\n📋 Não esqueça de conferir o checklist de malas e reservas no Maluki Viagens!` +
+      `\n🔗 Acesse: https://viagens.gooses.cc`
     );
   }
 
@@ -255,7 +258,8 @@ export function buildTripWhatsAppMessage({
       `A viagem *${trip.title}* foi atualizada.\n\n` +
       `📍 *Destino:* ${trip.destination || "Não informado"}\n` +
       `📅 *Período:* ${periodStr}${daysText}\n\n` +
-      `Confira o roteiro e os detalhes atualizados no aplicativo.`
+      `Confira o roteiro e os detalhes atualizados no aplicativo.\n` +
+      `🔗 Acesse: https://viagens.gooses.cc`
     );
   }
 
@@ -268,7 +272,8 @@ export function buildTripWhatsAppMessage({
     `📅 *Período:* ${periodStr}${daysText}\n` +
     (trip.category ? `🏷️ *Tipo:* ${trip.category}\n` : "") +
     (trip.budget ? `💰 *Orçamento:* R$ ${trip.budget.toFixed(2)}\n` : "") +
-    `\n🌟 Acesse o Maluki Viagens para planejar o roteiro e o checklist juntos!`
+    `\n🌟 Acesse o Maluki Viagens para planejar o roteiro e o checklist juntos!\n` +
+    `🔗 Acesse: https://viagens.gooses.cc`
   );
 }
 

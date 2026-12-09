@@ -112,6 +112,7 @@ describe("notification-settings", () => {
     expect(msg).toContain("Ingressos comprados online");
     expect(msg).toContain("📎 *Documentos das atividades:*");
     expect(msg).toContain("• Ingresso Coliseu (Coliseu): http://viagens.gooses.cc/d/123?k=abc.def123456789");
+    expect(msg).toContain("https://viagens.gooses.cc");
     expect(msg.indexOf("📎 *Documentos das atividades:*")).toBeGreaterThan(msg.indexOf("Fórum Romano"));
     expect(msg.trimEnd().endsWith("☀️ *Previsão do tempo (Roma):* Ensolarado, 16°C a 25°C • chuva 10%.")).toBe(true);
   });
@@ -204,6 +205,7 @@ describe("notification-settings", () => {
     expect(msg).toContain("Faltam apenas *5 dias* para a viagem!");
     expect(msg).toContain("Tóquio");
     expect(msg).toContain("passaportes");
+    expect(msg).toContain("https://viagens.gooses.cc");
   });
 });
 

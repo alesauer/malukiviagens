@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Crown, Plane, CheckCircle2, Loader2, MessageSquare, Mail, Phone, Pencil, Send, UserPlus, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useFamily } from "@/lib/family";
-import { removeFamilyMember, sendFamilyInvite } from "@/lib/family.functions";
+import { useFamily, type Family } from "@/lib/family";
+import { removeFamilyMember, rotateFamilyInviteCode, sendFamilyInvite } from "@/lib/family.functions";
 import { findContactByPhone, normalizeFamilyContacts } from "@/lib/family-contacts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +57,22 @@ function FamilyPage() {
   const [removing, setRemoving] = useState(false);
   const runRemoveMember = useServerFn(removeFamilyMember);
   const runSendInvite = useServerFn(sendFamilyInvite);
+  const runRotateInviteCode = useServerFn(rotateFamilyInviteCode);
+  const rotatedForFamilyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!family?.id || rotatedForFamilyRef.current === family.id) return;
+    rotatedForFamilyRef.current = family.id;
+    void runRotateInviteCode({ data: { familyId: family.id } })
+      .then((res) => {
+        qc.setQueryData<Family | undefined>(["family"], (prev) =>
+          prev ? { ...prev, invite_code: res.inviteCode } : prev,
+        );
+      })
+      .catch(() => {
+        // Mantém o código atual caso falhe
+      });
+  }, [family?.id, qc, runRotateInviteCode]);
 
   // Estados do formulário "Enviar convite"
   const [invitePhone, setInvitePhone] = useState("");

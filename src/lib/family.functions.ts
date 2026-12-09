@@ -717,3 +717,43 @@ export const applyPendingInvitePermissions = createServerFn({ method: "POST" })
     return { applied: true };
   });
 
+const RotateInviteCodeSchema = z.object({
+  familyId: z.string().uuid(),
+});
+
+/**
+ * Gera um novo código de convite aleatório (8 caracteres hexadecimais em maiúsculas)
+ * e atualiza `families.invite_code` para que o próximo convite funcione normalmente no `join_family`.
+ */
+export const rotateFamilyInviteCode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => RotateInviteCodeSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    const callerId = context.claims?.sub as string | undefined;
+    if (!callerId) throw new Error("Usuário não autenticado.");
+
+    const serviceDb = getServiceSupabase();
+    const { data: membership } = await serviceDb
+      .from("family_members")
+      .select("role")
+      .eq("family_id", data.familyId)
+      .eq("user_id", callerId)
+      .maybeSingle();
+
+    if (!membership) {
+      throw new Error("Você não pertence a esta família.");
+    }
+
+    const newCode = crypto.randomBytes(4).toString("hex").toUpperCase();
+    const { error } = await serviceDb
+      .from("families")
+      .update({ invite_code: newCode })
+      .eq("id", data.familyId);
+
+    if (error) {
+      throw new Error("Não foi possível gerar novo código de convite.");
+    }
+
+    return { inviteCode: newCode };
+  });
+

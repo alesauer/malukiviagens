@@ -145,6 +145,7 @@ export function buildPersonalizedWhatsAppMessage({
     time?: string | null | undefined;
     location?: string | null | undefined;
     notes?: string | null | undefined;
+    documents?: Array<{ title: string; url: string }> | undefined;
   }> | undefined;
   date?: string | undefined;
   daysLeft?: number | undefined;
@@ -251,6 +252,11 @@ export function buildPersonalizedWhatsAppMessage({
           line += ` — _${a.notes}_`;
         }
         parts.push(line);
+        if (a.documents && a.documents.length > 0) {
+          for (const doc of a.documents) {
+            parts.push(`  📎 ${doc.title}: ${doc.url}`);
+          }
+        }
       });
     }
 

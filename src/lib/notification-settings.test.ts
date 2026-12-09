@@ -87,12 +87,14 @@ describe("notification-settings", () => {
           time: "09:30",
           location: "Piazza del Colosseo",
           notes: "Ingressos comprados online",
+          documents: [{ title: "Ingresso Coliseu", url: "https://viagens.gooses.cc/doc/123" }],
         },
       ],
       date: "2026-10-02",
     });
 
     expect(msg).toContain("Coliseu");
+    expect(msg).toContain("Ingresso Coliseu: https://viagens.gooses.cc/doc/123");
     expect(msg).toContain("*09:30*");
     expect(msg).toContain("Piazza del Colosseo");
     expect(msg).toContain("Ingressos comprados online");

@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { dispatchWhatsAppViaConfig, parseEvolutionEndpoint } from "@/lib/evolution";
 import { normalizeWhatsApp } from "@/lib/phone";
 import { generateReminderDestinationTip } from "@/lib/ai.functions";
+import { getActivityDocIds } from "@/lib/itinerary-order";
 import {
   buildPersonalizedWhatsAppMessage,
   mergeNotificationSettings,
@@ -27,6 +28,7 @@ export interface WebhookActivityItem {
   title: string;
   time?: string | null;
   location?: string | null;
+  documents?: Array<{ title: string; url: string }>;
 }
 
 export interface WebhookRecipient {
@@ -380,6 +382,117 @@ function computeTripDaysMetrics(startDate: string, endDate: string): { daysCount
   }
 }
 
+function toPublicDocUrl(signedUrl: string): string {
+  const internalBase = (process.env["SUPABASE_URL"] || "").replace(/\/+$/, "");
+  const publicBase = (
+    process.env["PUBLIC_SUPABASE_URL"] ||
+    process.env["SITE_URL"] ||
+    ""
+  ).replace(/\/+$/, "");
+  if (internalBase && publicBase && internalBase !== publicBase && signedUrl.startsWith(internalBase)) {
+    return `${publicBase}${signedUrl.slice(internalBase.length)}`;
+  }
+  return signedUrl;
+}
+
+async function loadDailyActivitiesWithDocs(
+  db: any,
+  tripId: string,
+  targetDate: string,
+): Promise<WebhookActivityItem[]> {
+  const { data: acts, error: actsErr } = await db
+    .from("activities")
+    .select("title, time, location, notes")
+    .eq("trip_id", tripId)
+    .eq("date", targetDate)
+    .order("time", { ascending: true, nullsFirst: false });
+
+  if (actsErr) {
+    console.warn("[Webhook] Erro ao buscar atividades:", actsErr);
+    return [];
+  }
+
+  const rawActs = acts || [];
+  const docIdsByAct = rawActs.map((a: any) => getActivityDocIds(a.notes));
+  const resIdsByAct = rawActs.map((a: any) => {
+    const m = typeof a.notes === "string" ? a.notes.match(/\[ref:([^\]]+)\]/) : null;
+    return m?.[1] || null;
+  });
+
+  const allDocIds = new Set(docIdsByAct.flat());
+  const allResIds = new Set(resIdsByAct.filter((id: string | null): id is string => Boolean(id)));
+
+  const docUrlById = new Map<string, { title: string; url: string }>();
+  const docsByResId = new Map<string, Array<{ title: string; url: string }>>();
+
+  if (allDocIds.size > 0 || allResIds.size > 0) {
+    const { data: tripDocs } = await db
+      .from("documents")
+      .select("id, title, file_name, file_path, reservation_id")
+      .eq("trip_id", tripId);
+
+    const matchedDocs = (tripDocs || []).filter(
+      (d: any) => allDocIds.has(d.id) || (d.reservation_id && allResIds.has(d.reservation_id)),
+    );
+
+    if (matchedDocs.length > 0) {
+      const paths = matchedDocs.map((d: any) => d.file_path).filter(Boolean);
+      const signedMap = new Map<string, string>();
+      if (paths.length > 0) {
+        const { data: signedList } = await db.storage
+          .from("documents")
+          .createSignedUrls(paths, 60 * 60 * 24);
+        for (const s of signedList || []) {
+          if (s.path && s.signedUrl) {
+            signedMap.set(s.path, toPublicDocUrl(s.signedUrl));
+          }
+        }
+      }
+
+      for (const d of matchedDocs) {
+        const url = signedMap.get(d.file_path);
+        if (!url) continue;
+        const entry = { title: d.title || d.file_name || "Documento", url };
+        if (allDocIds.has(d.id)) {
+          docUrlById.set(d.id, entry);
+        }
+        if (d.reservation_id && allResIds.has(d.reservation_id)) {
+          const list = docsByResId.get(d.reservation_id) || [];
+          list.push(entry);
+          docsByResId.set(d.reservation_id, list);
+        }
+      }
+    }
+  }
+
+  return rawActs.map((a: any, idx: number) => {
+    const linked: Array<{ title: string; url: string }> = [];
+    const seenUrls = new Set<string>();
+    for (const id of docIdsByAct[idx]) {
+      const doc = docUrlById.get(id);
+      if (doc && !seenUrls.has(doc.url)) {
+        seenUrls.add(doc.url);
+        linked.push(doc);
+      }
+    }
+    const resId = resIdsByAct[idx];
+    if (resId) {
+      for (const doc of docsByResId.get(resId) || []) {
+        if (!seenUrls.has(doc.url)) {
+          seenUrls.add(doc.url);
+          linked.push(doc);
+        }
+      }
+    }
+    return {
+      title: a.title,
+      time: a.time,
+      location: a.location,
+      ...(linked.length > 0 ? { documents: linked } : {}),
+    };
+  });
+}
+
 async function resolveReminderDestinationTip(
   db: any,
   familyId: string,
@@ -520,21 +633,7 @@ export async function executeTripAlertDispatch(
       const targetDate: string = data.targetDate || new Date().toISOString().split("T")[0] || "";
 
       if (data.event === "daily_schedule") {
-        const { data: acts, error: actsErr } = await db
-          .from("activities")
-          .select("title, time, location")
-          .eq("trip_id", trip.id)
-          .eq("date", targetDate)
-          .order("time", { ascending: true, nullsFirst: false });
-
-        if (actsErr) {
-          console.warn("[Webhook] Erro ao buscar atividades:", actsErr);
-        }
-        dailyActivities = (acts || []).map((a: any) => ({
-          title: a.title,
-          time: a.time,
-          location: a.location,
-        }));
+        dailyActivities = await loadDailyActivitiesWithDocs(db, trip.id, targetDate);
       }
 
       const { daysCount, daysLeft } = computeTripDaysMetrics(trip.start_date, trip.end_date);
@@ -693,18 +792,7 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
       let dailyActivities: WebhookActivityItem[] | undefined = undefined;
 
       if (data.event === "daily_schedule") {
-        const { data: acts } = await db
-          .from("activities")
-          .select("title, time, location")
-          .eq("trip_id", trip.id)
-          .eq("date", targetDate)
-          .order("time", { ascending: true, nullsFirst: false });
-
-        dailyActivities = (acts || []).map((a) => ({
-          title: a.title,
-          time: a.time,
-          location: a.location,
-        }));
+        dailyActivities = await loadDailyActivitiesWithDocs(db, trip.id, targetDate);
       }
 
       const { daysCount, daysLeft } = computeTripDaysMetrics(trip.start_date, trip.end_date);

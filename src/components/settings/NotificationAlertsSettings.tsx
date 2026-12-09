@@ -100,7 +100,7 @@ export function NotificationAlertsSettings({
     "nova_viagem" | "programacao_do_dia" | "lembrete_viagem" | "atualizacao_viagem"
   >("nova_viagem");
   const [testingSend, setTestingSend] = useState(false);
-  const [openAccordions, setOpenAccordions] = useState<string[]>(["nova_viagem"]);
+  const [openAccordions, setOpenAccordions] = useState<string[]>([]);
 
   // Estados do Simulador de Envio de Alertas
   const [simTripId, setSimTripId] = useState<string>("");
@@ -964,95 +964,8 @@ export function NotificationAlertsSettings({
           </Card>
         </div>
 
-        {/* Coluna Direita: Simulador de WhatsApp Compacto (5 colunas) */}
+        {/* Coluna Direita: Simulador de Envio (5 colunas) */}
         <div className="lg:col-span-5 space-y-3 sticky top-6">
-          <Card className="rounded-3xl border-border/70 bg-card shadow-soft overflow-hidden">
-            {/* Header do Mockup */}
-            <div className="flex items-center justify-between border-b border-border/50 bg-secondary/25 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Smartphone className="size-4 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-xs font-semibold text-foreground">
-                  Prévia no WhatsApp
-                </span>
-              </div>
-
-              {/* Seletor Compacto de Abas */}
-              <div className="flex items-center gap-1 bg-secondary/60 rounded-lg p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setPreviewTab("nova_viagem")}
-                  className={cn(
-                    "rounded px-2 py-0.5 text-[10px] font-medium transition-colors",
-                    previewTab === "nova_viagem" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Nova
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewTab("programacao_do_dia")}
-                  className={cn(
-                    "rounded px-2 py-0.5 text-[10px] font-medium transition-colors",
-                    previewTab === "programacao_do_dia" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Roteiro
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewTab("lembrete_viagem")}
-                  className={cn(
-                    "rounded px-2 py-0.5 text-[10px] font-medium transition-colors",
-                    previewTab === "lembrete_viagem" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  Lembrete
-                </button>
-              </div>
-            </div>
-
-            <CardContent className="p-3.5 space-y-3">
-              {/* Balão WhatsApp Clean */}
-              <div className="rounded-2xl bg-slate-50 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 p-3.5 shadow-inner">
-                <div className="flex items-center justify-between border-b border-border/40 pb-2 mb-2.5 text-[10px] text-muted-foreground">
-                  <span className="font-semibold text-foreground flex items-center gap-1.5">
-                    <span className="size-1.5 rounded-full bg-emerald-500 inline-block" />
-                    Maluki Viagens
-                  </span>
-                  <span>Agora</span>
-                </div>
-
-                <div className="ml-auto rounded-2xl rounded-tr-xs bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-500/25 p-3 text-xs leading-relaxed text-foreground shadow-xs">
-                  <pre className="font-sans whitespace-pre-wrap break-words text-xs text-foreground leading-relaxed">
-                    {previewMessage}
-                  </pre>
-
-                  <div className="mt-2 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
-                    <span>10:42</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">✓✓</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Botão de Disparo de Teste */}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleSendTestCustomAlert}
-                disabled={testingSend || !isWebhookReady}
-                className="w-full h-8.5 rounded-xl gap-2 text-xs border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
-              >
-                {testingSend ? (
-                  <Loader2 className="size-3 animate-spin" />
-                ) : (
-                  <Send className="size-3" />
-                )}
-                Enviar Teste Agora no WhatsApp
-              </Button>
-            </CardContent>
-          </Card>
-
           {/* Simulador de Envio por Viagem, Tipo e Destinatários */}
           <Card className="rounded-3xl border-border/70 bg-card shadow-soft overflow-hidden">
             <div className="flex items-center justify-between border-b border-border/50 bg-secondary/25 px-4 py-3">

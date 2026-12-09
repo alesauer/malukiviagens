@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { AI_IMPORT_KINDS, parseReservationExtractionJson, type AiImportKind } from "@/lib/flight-ocr";
+import { parseConversationTripPlan } from "@/lib/conversation-plan";
 
 const Input = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) })).min(1).max(30),
@@ -394,6 +395,133 @@ Categorias permitidas para "category": "imperdivel", "passeio", "gastronomia", "
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Tempo limite esgotado";
       return { ok: false as const, error: "TIMEOUT" as const, message: `Falha ao consultar IA: ${msg}` };
+    }
+  });
+
+const StructurePlanInput = z.object({
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(6000) })).min(1).max(30),
+  tripId: z.string().uuid().optional(),
+});
+
+export const structureConversationIntoTripPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => StructurePlanInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const cfg = await getActiveAiConfig(context);
+    const { activeKey, activeProvider, gatewayKey, connectionKey } = cfg;
+
+    if (!activeKey && (!gatewayKey || !connectionKey)) {
+      return {
+        ok: false as const,
+        error: "NO_KEY" as const,
+        message: "Configure sua chave de API em Outros > Geral > IA para estruturar o plano.",
+      };
+    }
+
+    let tripCtx = "Nenhuma viagem específica vinculada ainda.";
+    if (data.tripId) {
+      const { data: trip } = await context.supabase
+        .from("trips")
+        .select("title, main_destination, start_date, end_date, category")
+        .eq("id", data.tripId)
+        .maybeSingle();
+      if (trip) {
+        tripCtx = `Viagem atual: "${trip.title}" | Destino: ${trip.main_destination || trip.title} | Período: ${trip.start_date} até ${trip.end_date} | Tipo: ${trip.category}`;
+      }
+    }
+
+    const transcript = data.messages
+      .map((m) => `${m.role === "user" ? "Usuário" : "Assistente"}: ${m.content}`)
+      .join("\n\n");
+
+    const prompt = `Analise a conversa abaixo sobre planejamento de viagem e estruture um plano prático para ser salvo no sistema.
+${tripCtx}
+
+Conversa:
+${transcript}
+
+Responda ESTRITAMENTE em formato JSON válido (sem markdown ou texto fora do JSON), seguindo exatamente esta estrutura:
+{
+  "summary": "Resumo objetivo do que foi decidido ou recomendado na conversa (2 a 4 linhas).",
+  "suggestedTrip": {
+    "title": "Nome sugerido para a viagem caso o usuário queira criar uma nova",
+    "destination": "Cidade/País principal discutido",
+    "suggestedDays": 4
+  },
+  "activities": [
+    {
+      "title": "Nome do passeio, restaurante ou atividade",
+      "dayOffset": 0,
+      "time": "09:30",
+      "location": "Local ou bairro com cidade",
+      "estimated_cost": 0,
+      "notes": "Dica prática citada na conversa"
+    }
+  ],
+  "checklistItems": [
+    {
+      "title": "Item prático ou documento citado (ex: Seguro viagem, Passaporte, Adaptador)",
+      "kind": "antes_viagem"
+    }
+  ],
+  "generalNotes": "Observações gerais, recomendações de logística, clima ou transporte citadas."
+}
+
+Regras:
+- "dayOffset": inteiro >= 0 (0 = Dia 1, 1 = Dia 2...) quando houver ordem de dias; use null se for apenas uma ideia solta sem dia definido.
+- "time": formato "HH:MM" ou null se não houver horário.
+- "kind" em checklistItems deve ser um de: "antes_viagem", "documentos_dinheiro", "eletronicos", "mala_roupas", "higiene", "saude", "casa", "dia_viagem".`;
+
+    try {
+      let rawText = "";
+      if (activeProvider === "gemini" && activeKey) {
+        const g = await callGeminiGenerateContent({
+          apiKey: activeKey,
+          systemInstruction:
+            "Você é um organizador especialista do Maluki Viagens. Extraia planos estruturados em JSON puro.",
+          parts: [{ text: prompt }],
+          maxOutputTokens: 2500,
+          timeoutMs: 45000,
+        });
+        if (!g.ok) {
+          return { ok: false as const, error: "API_ERROR" as const, message: g.message };
+        }
+        rawText = g.text;
+      } else {
+        const { endpoint, model, headers } = buildAiRequestTarget(cfg);
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: "system",
+                content: "Você é um organizador especialista do Maluki Viagens. Extraia planos estruturados em JSON puro.",
+              },
+              { role: "user", content: prompt },
+            ],
+          }),
+          signal: AbortSignal.timeout(45000),
+        });
+
+        if (!response.ok) {
+          return {
+            ok: false as const,
+            error: "API_ERROR" as const,
+            message: `Erro no provedor de IA (código ${response.status}).`,
+          };
+        }
+
+        const res = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+        rawText = res.choices?.[0]?.message?.content?.trim() || "";
+      }
+
+      const plan = parseConversationTripPlan(rawText);
+      return { ok: true as const, plan };
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Erro ao estruturar plano";
+      return { ok: false as const, error: "PARSE_ERROR" as const, message: `Não foi possível estruturar o plano: ${msg}` };
     }
   });
 

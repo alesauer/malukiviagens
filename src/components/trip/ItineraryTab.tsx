@@ -532,6 +532,8 @@ export function ItineraryTab({
               const matchingRes = getMatchingReservation(a, res);
               const isFromRes = !!matchingRes || (a.notes && /reserva|passaporte|voucher|ingresso/i.test(a.notes));
               const TypeIcon = getActivityTypeIcon(a, res);
+              const cleanNotes = cleanActivityNotes(a.notes);
+              const siteUrl = getActivitySiteUrl(a.notes);
 
               return (
                 <li
@@ -562,9 +564,9 @@ export function ItineraryTab({
                     </div>
 
                     {/* Descrição detalhada da ideia / reserva */}
-                    {a.notes && (
+                    {cleanNotes && (
                       <p className="text-xs text-muted-foreground/90 leading-relaxed">
-                        {a.notes}
+                        {cleanNotes}
                       </p>
                     )}
 
@@ -574,10 +576,21 @@ export function ItineraryTab({
                           className="flex items-center gap-1 hover:text-primary transition-colors"
                           target="_blank"
                           rel="noreferrer"
-                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.location)}`}
+                          href={activityLocationHref(a.location, a.notes)}
                         >
                           <MapPin className="size-3 text-primary/70 shrink-0" />
                           <span>{a.location}</span>
+                        </a>
+                      )}
+                      {siteUrl && (
+                        <a
+                          className="flex items-center gap-1 text-primary hover:underline transition-colors"
+                          target="_blank"
+                          rel="noreferrer"
+                          href={siteUrl}
+                        >
+                          <ExternalLink className="size-3 shrink-0" />
+                          <span>Site</span>
                         </a>
                       )}
                       {matchingRes?.confirmation_code && (

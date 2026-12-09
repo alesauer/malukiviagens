@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
@@ -208,6 +208,13 @@ export function AddTripItemDialog({
     onOpenChange(next);
   }
 
+  useEffect(() => {
+    if (open) {
+      setStep("pick");
+      resetFormState("atividade");
+    }
+  }, [open, defaultDate]);
+
   async function handleDocumentOcrUpload(file: File | null, kind: AddItemOptionId) {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) {
@@ -369,9 +376,7 @@ export function AddTripItemDialog({
         }
         const targetDate = addToTimeline && actForm.date !== "__undated__" ? actForm.date : null;
         const rawNotes = actForm.notes.trim();
-        const baseNotes = addToTimeline
-          ? rawNotes || null
-          : [rawNotes, HIDDEN_FROM_ITINERARY_TAG].filter(Boolean).join(" ");
+        const baseNotes = rawNotes || null;
         let notes =
           !isRoute && actForm.maps_url.trim()
             ? withActivityMapsUrl(baseNotes, actForm.maps_url)
@@ -393,7 +398,7 @@ export function AddTripItemDialog({
           }
           if (uploadedIds.length > 0) {
             notes = withActivityDocIds(notes, uploadedIds);
-            qc.invalidateQueries({ queryKey: ["documents", tripId] });
+            await qc.invalidateQueries({ queryKey: ["documents", tripId] });
           }
         }
 
@@ -408,14 +413,14 @@ export function AddTripItemDialog({
           notes,
         });
         if (error) throw error;
-        qc.invalidateQueries({ queryKey: ["activities", tripId] });
-        void notifyTripUpdated(tripId, `Nova atividade: ${actForm.title.trim()}`);
+        await qc.invalidateQueries({ queryKey: ["activities", tripId] });
+        void notifyTripUpdated(tripId, `Nova atividade: ${finalTitle}`);
         toast.success(
-          addToTimeline
+          targetDate
             ? isRoute
               ? "Rota adicionada à timeline!"
               : "Passeio adicionado à timeline!"
-            : "Salvo fora da timeline!",
+            : "Salvo em Ideias sem data!",
         );
       } else if (currentOption.reservationKind) {
         if (!resForm.title.trim()) {

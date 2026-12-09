@@ -381,24 +381,30 @@ function TripPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <Button variant="ghost" size="sm" className="rounded-full text-primary-foreground hover:bg-background/20 hover:text-primary-foreground min-h-[36px]" onClick={openEdit}>
-              <Pencil className="size-3.5" /> Editar
-            </Button>
-            <Button variant="ghost" size="sm" className="rounded-full text-primary-foreground hover:bg-background/20 hover:text-primary-foreground min-h-[36px]" onClick={openCover}>
-              {trip.cover_path ? <><Camera className="size-3.5" /> Capa</> : <><ImagePlus className="size-3.5" /> Capa</>}
-            </Button>
+            {family?.role === "admin" && (
+              <>
+                <Button variant="ghost" size="sm" className="rounded-full text-primary-foreground hover:bg-background/20 hover:text-primary-foreground min-h-[36px]" onClick={openEdit}>
+                  <Pencil className="size-3.5" /> Editar
+                </Button>
+                <Button variant="ghost" size="sm" className="rounded-full text-primary-foreground hover:bg-background/20 hover:text-primary-foreground min-h-[36px]" onClick={openCover}>
+                  {trip.cover_path ? <><Camera className="size-3.5" /> Capa</> : <><ImagePlus className="size-3.5" /> Capa</>}
+                </Button>
+              </>
+            )}
             {trip.photos_url ? (
               <Button asChild variant="secondary" size="sm" className="rounded-full min-h-[36px]">
                 <a href={trip.photos_url} target="_blank" rel="noreferrer"><Images className="size-3.5" /> Fotos</a>
               </Button>
             ) : null}
-            <Button variant="ghost" size="sm" className="rounded-full text-primary-foreground hover:bg-background/20 hover:text-primary-foreground min-h-[36px]" onClick={editPhotos}>
-              {trip.photos_url ? <Pencil className="size-3.5" /> : <><Images className="size-3.5" /> Fotos</>}
-            </Button>
+            {family?.role === "admin" && (
+              <Button variant="ghost" size="sm" className="rounded-full text-primary-foreground hover:bg-background/20 hover:text-primary-foreground min-h-[36px]" onClick={editPhotos}>
+                {trip.photos_url ? <Pencil className="size-3.5" /> : <><Images className="size-3.5" /> Fotos</>}
+              </Button>
+            )}
             <Button asChild variant="secondary" size="sm" className="rounded-full min-h-[36px]">
               <Link to="/assistente" search={{ trip: trip.id }}><Sparkles className="size-3.5" /> Ideias</Link>
             </Button>
-            {family?.webhook_enabled && (
+            {family?.role === "admin" && family?.webhook_enabled && (
               <Button
                 type="button"
                 variant="secondary"
@@ -411,7 +417,9 @@ function TripPage() {
                 <span>Notificar WhatsApp</span>
               </Button>
             )}
-            <Button variant="ghost" size="icon" aria-label="Excluir viagem" onClick={() => setDeleteOpen(true)} className="size-9 text-primary-foreground hover:bg-background/20 hover:text-primary-foreground"><Trash2 className="size-4" /></Button>
+            {family?.role === "admin" && (
+              <Button variant="ghost" size="icon" aria-label="Excluir viagem" onClick={() => setDeleteOpen(true)} className="size-9 text-primary-foreground hover:bg-background/20 hover:text-primary-foreground"><Trash2 className="size-4" /></Button>
+            )}
           </div>
         </div>
         <dl className="relative mt-4 grid grid-cols-2 gap-2 sm:gap-3 md:mt-8 md:grid-cols-4 md:gap-4">
@@ -702,14 +710,16 @@ function TripPage() {
               Adicione passeios, reservas, gastos ou lembretes e escolha o que entra na timeline.
             </p>
           </div>
-          <Button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            className="rounded-full gap-1.5 shadow-soft"
-          >
-            <Plus className="size-4" />
-            Adicionar
-          </Button>
+          {family?.role === "admin" && (
+            <Button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="rounded-full gap-1.5 shadow-soft"
+            >
+              <Plus className="size-4" />
+              Adicionar
+            </Button>
+          )}
         </div>
 
         <ItineraryTab
@@ -720,6 +730,7 @@ function TripPage() {
           tripTitle={trip.title}
           destination={trip.main_destination}
           category={trip.category}
+          readOnly={family?.role !== "admin"}
         />
       </section>
 

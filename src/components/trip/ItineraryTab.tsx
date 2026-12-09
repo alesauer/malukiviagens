@@ -72,6 +72,7 @@ type Props = {
   tripTitle?: string | undefined;
   destination?: string | null | undefined;
   category?: string | null | undefined;
+  readOnly?: boolean | undefined;
 };
 
 function getMatchingReservation(
@@ -151,6 +152,7 @@ export function ItineraryTab({
   tripTitle = "",
   destination = "",
   category = "ferias",
+  readOnly = false,
 }: Props) {
   const { data = [] } = useTripRows("activities", tripId);
   const m = useTripMutations("activities", tripId, familyId);
@@ -312,14 +314,16 @@ export function ItineraryTab({
           </p>
         </div>
 
-        <Button
-          type="button"
-          onClick={() => setSuggestOpen(true)}
-          className="rounded-full font-semibold text-xs gap-1.5 shadow-soft"
-        >
-          <Sparkles className="size-3.5 text-accent" />
-          Sugerir roteiro
-        </Button>
+        {!readOnly && (
+          <Button
+            type="button"
+            onClick={() => setSuggestOpen(true)}
+            className="rounded-full font-semibold text-xs gap-1.5 shadow-soft"
+          >
+            <Sparkles className="size-3.5 text-accent" />
+            Sugerir roteiro
+          </Button>
+        )}
       </div>
 
       <SuggestItineraryModal
@@ -387,8 +391,11 @@ export function ItineraryTab({
                 <li key={a.id} className="group flex items-start gap-3 rounded-xl px-2 py-2 hover:bg-muted">
                   <button
                     aria-label={a.done ? "Desmarcar" : "Marcar como feito"}
-                    onClick={() => m.update.mutate({ id: a.id, done: !a.done })}
-                    className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2", a.done ? "border-success bg-success text-primary-foreground" : "border-input")}
+                    disabled={readOnly}
+                    onClick={() => {
+                      if (!readOnly) m.update.mutate({ id: a.id, done: !a.done });
+                    }}
+                    className={cn("mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2", a.done ? "border-success bg-success text-primary-foreground" : "border-input", readOnly && "cursor-default opacity-80")}
                   >
                     {a.done && <Check className="size-3" />}
                   </button>
@@ -428,6 +435,7 @@ export function ItineraryTab({
                       )}
                     </p>
                   </div>
+                  {!readOnly && (
                   <div className="flex items-center gap-0.5 opacity-80 sm:opacity-0 transition group-hover:opacity-100 sm:group-focus-within:opacity-100 shrink-0">
                     {items.length > 1 && (
                       <>
@@ -480,17 +488,20 @@ export function ItineraryTab({
                       <Trash2 className="size-4" />
                     </Button>
                   </div>
+                  )}
                 </li>
                 );
               })}
             </ul>
-            <button
-              type="button"
-              onClick={() => setDayAddTarget(day)}
-              className="mt-2 flex items-center gap-1.5 px-2 text-sm font-medium text-primary hover:underline cursor-pointer"
-            >
-              <Plus className="size-4" /> Adicionar atividade
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => setDayAddTarget(day)}
+                className="mt-2 flex items-center gap-1.5 px-2 text-sm font-medium text-primary hover:underline cursor-pointer"
+              >
+                <Plus className="size-4" /> Adicionar atividade
+              </button>
+            )}
           </section>
         );
       })}
@@ -579,6 +590,7 @@ export function ItineraryTab({
                   </div>
 
                   {/* Ações: Adicionar ao roteiro, Editar e Excluir */}
+                  {!readOnly && (
                   <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 w-full sm:w-auto justify-end">
                     <Button
                       type="button"
@@ -615,11 +627,13 @@ export function ItineraryTab({
                       <Trash2 className="size-4" />
                     </Button>
                   </div>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
+        {!readOnly && (
         <div className="mt-3">
           <button
             type="button"
@@ -629,6 +643,7 @@ export function ItineraryTab({
             <Plus className="size-4" /> Adicionar atividade
           </button>
         </div>
+        )}
       </section>
 
       {/* Modal para editar atividade ou ideia */}

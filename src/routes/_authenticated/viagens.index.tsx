@@ -114,7 +114,7 @@ function TripsPage() {
               )}
             </div>
           )}
-          <NewTripDialog />
+          {family?.role === "admin" && <NewTripDialog />}
         </div>
       </div>
 
@@ -276,7 +276,9 @@ function EmptyState() {
       <Plane className="mx-auto size-10 text-accent" />
       <h2 className="mt-4 text-2xl font-semibold">Nenhuma viagem ainda</h2>
       <p className="mx-auto mt-2 max-w-sm text-muted-foreground">Crie a primeira e comece a montar o roteiro, as reservas e o orçamento.</p>
-      <div className="mt-6 flex justify-center"><NewTripDialog /></div>
+      {family?.role === "admin" && (
+        <div className="mt-6 flex justify-center"><NewTripDialog /></div>
+      )}
     </div>
   );
 }

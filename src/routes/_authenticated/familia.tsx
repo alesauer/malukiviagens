@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +44,16 @@ export const Route = createFileRoute("/_authenticated/familia")({
 });
 
 function FamilyPage() {
+  const navigate = useNavigate();
   const { data: family } = useFamily();
+
+  useEffect(() => {
+    if (family && family.role !== "admin") {
+      navigate({ to: "/viagens", replace: true });
+    }
+  }, [family, navigate]);
+
+  if (family && family.role !== "admin") return null;
   const qc = useQueryClient();
   const [code, setCode] = useState("");
   const [name, setName] = useState("");

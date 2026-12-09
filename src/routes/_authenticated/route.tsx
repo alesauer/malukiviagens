@@ -86,10 +86,12 @@ function AppShell() {
       {/* Navegação rápida no rodapé para dispositivos móveis com safe area (ocultada no detalhe da viagem, que possui bottom nav própria) */}
       {!isTripDetail && (
         <nav
-          className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-border/80 bg-card/95 backdrop-blur-md md:hidden pb-[env(safe-area-inset-bottom)]"
+          className={`fixed inset-x-0 bottom-0 z-30 grid border-t border-border/80 bg-card/95 backdrop-blur-md md:hidden pb-[env(safe-area-inset-bottom)] ${
+            family?.role === "admin" ? "grid-cols-4" : "grid-cols-3"
+          }`}
           aria-label="Navegação Rápida Mobile"
         >
-          {MOBILE_NAV.map((n) => (
+          {MOBILE_NAV.filter((n) => family?.role === "admin" || n.to !== "/geral").map((n) => (
             <Link
               key={n.to}
               to={n.to}

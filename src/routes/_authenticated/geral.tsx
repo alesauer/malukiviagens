@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -58,11 +58,20 @@ export const Route = createFileRoute("/_authenticated/geral")({
 });
 
 function GeralPage() {
+  const navigate = useNavigate();
   const search = Route.useSearch();
   const [activeTab, setActiveTab] = useState<"ia" | "alertas" | "integracoes" | "mural">(
     search.tab || "ia"
   );
   const { data: family, isLoading: familyLoading } = useFamily();
+
+  useEffect(() => {
+    if (family && family.role !== "admin") {
+      navigate({ to: "/viagens", replace: true });
+    }
+  }, [family, navigate]);
+
+  if (family && family.role !== "admin") return null;
   const qc = useQueryClient();
   const testConn = useServerFn(testAiConnection);
   const testWebhookFn = useServerFn(testWebhookConnection);

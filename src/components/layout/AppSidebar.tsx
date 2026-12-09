@@ -44,6 +44,7 @@ interface AppSidebarProps {
 
 export function AppSidebar({ onItemClick, className = "" }: AppSidebarProps) {
   const { data: family } = useFamily();
+  const isAdmin = family?.role === "admin";
   const navigate = useNavigate();
 
   // Detecta se a rota atual está dentro do menu Outros (/geral ou /familia)
@@ -137,8 +138,9 @@ export function AppSidebar({ onItemClick, className = "" }: AppSidebarProps) {
             </Link>
           ))}
 
-          {/* Menu "Outros" retrátil contendo o submenu "Família" */}
-          <Collapsible open={outrosOpen} onOpenChange={setOutrosOpen} className="space-y-1">
+          {/* Menu "Outros" retrátil visível apenas para administradores */}
+          {isAdmin && (
+            <Collapsible open={outrosOpen} onOpenChange={setOutrosOpen} className="space-y-1">
             <CollapsibleTrigger asChild>
               <button
                 type="button"
@@ -182,26 +184,39 @@ export function AppSidebar({ onItemClick, className = "" }: AppSidebarProps) {
               ))}
             </CollapsibleContent>
           </Collapsible>
+          )}
         </nav>
       </div>
 
       {/* Rodapé: Perfil & Sair */}
       <div className="border-t border-border/60 pt-4">
         <div className="flex items-center justify-between gap-2 rounded-2xl bg-secondary/40 p-2">
-          <Link
-            to="/familia"
-            onClick={onItemClick}
-            className="flex items-center gap-2.5 min-w-0 flex-1 hover:opacity-80 transition-opacity"
-            title="Ver meu perfil e membros da família"
-          >
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary">
-              {initials}
+          {isAdmin ? (
+            <Link
+              to="/familia"
+              onClick={onItemClick}
+              className="flex items-center gap-2.5 min-w-0 flex-1 hover:opacity-80 transition-opacity"
+              title="Ver meu perfil e membros da família"
+            >
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-foreground">{family?.userName || "Usuário"}</p>
+                <p className="truncate text-[10px] text-muted-foreground">{family?.name || "Maluki"}</p>
+              </div>
+            </Link>
+          ) : (
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-bold text-primary">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-foreground">{family?.userName || "Usuário"}</p>
+                <p className="truncate text-[10px] text-muted-foreground">{family?.name || "Maluki"}</p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-foreground">{family?.userName || "Usuário"}</p>
-              <p className="truncate text-[10px] text-muted-foreground">{family?.name || "Maluki"}</p>
-            </div>
-          </Link>
+          )}
 
           <Button
             type="button"

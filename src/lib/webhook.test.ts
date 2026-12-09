@@ -1,5 +1,11 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { buildEvolutionSendTextUrl, dispatchWhatsAppViaConfig, formatEvolutionNumber, parseEvolutionEndpoint } from "./evolution";
+import {
+  buildEvolutionSendTextUrl,
+  dispatchWhatsAppViaConfig,
+  formatEvolutionNumber,
+  parseEvolutionEndpoint,
+  personalizeWhatsAppText,
+} from "./evolution";
 import { buildTripWhatsAppMessage, getControlDataForEvent, type WebhookTripData } from "./webhook.functions";
 
 describe("webhook.functions.ts", () => {
@@ -188,14 +194,20 @@ describe("webhook.functions.ts", () => {
       expect(firstInit.headers["apikey"]).toBe("minha-api-key");
       expect(JSON.parse(firstInit.body)).toEqual({
         number: "5531999991111",
-        text: "Alerta de teste",
+        text: "Olá, *Alice*! 👋\n\nAlerta de teste",
       });
 
       const [, secondInit] = fetchMock.mock.calls[1];
       expect(JSON.parse(secondInit.body)).toEqual({
         number: "5511988882222",
-        text: "Alerta de teste",
+        text: "Olá, *Bob*! 👋\n\nAlerta de teste",
       });
+    });
+
+    it("personalizeWhatsAppText avoids duplicating greetings when already present", () => {
+      expect(personalizeWhatsAppText("Bom dia!", "Maria Clara")).toBe("Olá, *Maria*! 👋\n\nBom dia!");
+      expect(personalizeWhatsAppText("Olá, Maria!\nTudo bem?", "Maria Clara")).toBe("Olá, Maria!\nTudo bem?");
+      expect(personalizeWhatsAppText("Aviso geral", "Membro")).toBe("Aviso geral");
     });
 
     it("returns error when no recipient has a valid phone", async () => {

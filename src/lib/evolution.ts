@@ -70,6 +70,27 @@ export function formatEvolutionNumber(raw?: string | null): string {
   return normalized ? normalized.replace(/\D/g, "") : "";
 }
 
+/**
+ * Personaliza a mensagem de WhatsApp iniciando com o primeiro nome do destinatário,
+ * sem duplicar saudação caso o texto já comece com "Olá" ou já mencione o nome na primeira linha.
+ */
+export function personalizeWhatsAppText(text: string, recipientName?: string | null): string {
+  const cleanName = (recipientName || "").trim();
+  if (!cleanName || cleanName.toLowerCase() === "membro") {
+    return text;
+  }
+  const firstName = cleanName.split(/\s+/)[0];
+  if (!firstName) return text;
+
+  const trimmed = text.trimStart();
+  const firstLine = trimmed.split("\n")[0] || "";
+  if (/^ol[aá]\b/i.test(trimmed) || firstLine.toLowerCase().includes(firstName.toLowerCase())) {
+    return text;
+  }
+
+  return `Olá, *${firstName}*! 👋\n\n${text}`;
+}
+
 async function extractErrorDetail(res: Response): Promise<string> {
   const rawText = await res.text().catch(() => "");
   if (!rawText) return res.statusText || "";
@@ -108,15 +129,17 @@ export async function dispatchWhatsAppViaConfig({
   const parsed = parseEvolutionEndpoint(url);
 
   if (parsed.isEvolution) {
-    const uniqueNumbers = Array.from(
-      new Set(
-        recipients
-          .map((r) => formatEvolutionNumber(r.phone))
-          .filter((num) => num.length >= 10),
-      ),
-    );
+    const recipientByNumber = new Map<string, { number: string; name?: string }>();
+    for (const r of recipients) {
+      const num = formatEvolutionNumber(r.phone);
+      if (num.length < 10) continue;
+      if (!recipientByNumber.has(num)) {
+        recipientByNumber.set(num, { number: num, name: r.name });
+      }
+    }
+    const uniqueRecipients = Array.from(recipientByNumber.values());
 
-    if (uniqueNumbers.length === 0) {
+    if (uniqueRecipients.length === 0) {
       return {
         ok: false,
         status: 400,
@@ -137,11 +160,12 @@ export async function dispatchWhatsAppViaConfig({
     }
 
     const results = await Promise.allSettled(
-      uniqueNumbers.map(async (number) => {
+      uniqueRecipients.map(async ({ number, name }) => {
+        const personalizedText = personalizeWhatsAppText(text, name);
         const res = await fetch(parsed.fullUrl, {
           method: "POST",
           headers,
-          body: JSON.stringify({ number, text }),
+          body: JSON.stringify({ number, text: personalizedText }),
           signal: AbortSignal.timeout(timeoutMs),
         });
 

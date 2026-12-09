@@ -56,3 +56,74 @@ export function buildShortDocUrl(baseUrl: string, docId: string, ttlSeconds = 48
   const token = signShortDocToken(docId, ttlSeconds);
   return `${cleanBase}/d/${docId}?k=${token}`;
 }
+
+const SHORT_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
+export interface ShortDocLinkEntry {
+  code: string;
+  docId: string;
+  exp: number; // unix seconds
+}
+
+/**
+ * Gera código curto de 7 caracteres legíveis para URLs `/s/<codigo>`.
+ */
+export function generateShortCode(length = 7): string {
+  const bytes = crypto.randomBytes(length);
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += SHORT_ALPHABET[bytes[i]! % SHORT_ALPHABET.length];
+  }
+  return out;
+}
+
+/**
+ * Normaliza e remove links curtos expirados de `notification_settings.shortLinks`.
+ */
+export function pruneShortDocLinks(raw: unknown, nowSec = Math.floor(Date.now() / 1000)): ShortDocLinkEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item): item is ShortDocLinkEntry =>
+      Boolean(item) &&
+      typeof item === "object" &&
+      typeof (item as ShortDocLinkEntry).code === "string" &&
+      typeof (item as ShortDocLinkEntry).docId === "string" &&
+      typeof (item as ShortDocLinkEntry).exp === "number" &&
+      (item as ShortDocLinkEntry).exp > nowSec,
+  );
+}
+
+/**
+ * Reaproveita um código ainda válido (com pelo menos 12h restantes) ou cria um novo código de 7 caracteres.
+ */
+export function ensureShortDocLinks(
+  existingRaw: unknown,
+  docIds: string[],
+  ttlSeconds = 7 * 24 * 3600,
+  nowSec = Math.floor(Date.now() / 1000),
+): { entries: ShortDocLinkEntry[]; codeByDocId: Map<string, string>; changed: boolean } {
+  const valid = pruneShortDocLinks(existingRaw, nowSec);
+  const usedCodes = new Set(valid.map((v) => v.code));
+  const codeByDocId = new Map<string, string>();
+  const nextEntries = [...valid];
+  let changed = valid.length !== (Array.isArray(existingRaw) ? existingRaw.length : 0);
+
+  for (const docId of docIds) {
+    const reusable = valid.find((v) => v.docId === docId && v.exp - nowSec >= 12 * 3600);
+    if (reusable) {
+      codeByDocId.set(docId, reusable.code);
+      continue;
+    }
+
+    let code = generateShortCode(7);
+    while (usedCodes.has(code)) {
+      code = generateShortCode(7);
+    }
+    usedCodes.add(code);
+    nextEntries.push({ code, docId, exp: nowSec + ttlSeconds });
+    codeByDocId.set(docId, code);
+    changed = true;
+  }
+
+  return { entries: nextEntries, codeByDocId, changed };
+}

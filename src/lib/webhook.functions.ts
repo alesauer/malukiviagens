@@ -6,7 +6,7 @@ import { dispatchWhatsAppViaConfig, parseEvolutionEndpoint } from "@/lib/evoluti
 import { normalizeWhatsApp } from "@/lib/phone";
 import { generateReminderDestinationTip } from "@/lib/ai.functions";
 import { getActivityDocIds } from "@/lib/itinerary-order";
-import { buildShortDocUrl } from "@/lib/short-doc-link";
+import { buildShortDocUrl, ensureShortDocLinks } from "@/lib/short-doc-link";
 import {
   buildPersonalizedWhatsAppMessage,
   mergeNotificationSettings,
@@ -385,6 +385,8 @@ function computeTripDaysMetrics(startDate: string, endDate: string): { daysCount
 
 async function loadDailyActivitiesWithDocs(
   db: any,
+  familyId: string,
+  familyNotifSettings: Record<string, unknown> | null | undefined,
   tripId: string,
   targetDate: string,
 ): Promise<WebhookActivityItem[]> {
@@ -424,9 +426,36 @@ async function loadDailyActivitiesWithDocs(
     );
 
     const appUrl = (process.env["SITE_URL"] || "http://viagens.gooses.cc").replace(/\/+$/, "");
+    let codeByDocId = new Map<string, string>();
+
+    if (matchedDocs.length > 0) {
+      const currentNs =
+        familyNotifSettings && typeof familyNotifSettings === "object" ? familyNotifSettings : {};
+      const { entries, codeByDocId: ensuredMap, changed } = ensureShortDocLinks(
+        currentNs["shortLinks"],
+        matchedDocs.map((d: any) => d.id),
+      );
+      codeByDocId = ensuredMap;
+
+      if (changed) {
+        const { error: saveErr } = await db
+          .from("families")
+          .update({
+            notification_settings: {
+              ...currentNs,
+              shortLinks: entries,
+            },
+          })
+          .eq("id", familyId);
+        if (saveErr) {
+          codeByDocId = new Map();
+        }
+      }
+    }
 
     for (const d of matchedDocs) {
-      const url = buildShortDocUrl(appUrl, d.id);
+      const shortCode = codeByDocId.get(d.id);
+      const url = shortCode ? `${appUrl}/s/${shortCode}` : buildShortDocUrl(appUrl, d.id);
       const entry = { title: d.title || d.file_name || "Documento", url };
       if (allDocIds.has(d.id)) {
         docUrlById.set(d.id, entry);
@@ -607,7 +636,13 @@ export async function executeTripAlertDispatch(
       const targetDate: string = data.targetDate || new Date().toISOString().split("T")[0] || "";
 
       if (data.event === "daily_schedule") {
-        dailyActivities = await loadDailyActivitiesWithDocs(db, trip.id, targetDate);
+        dailyActivities = await loadDailyActivitiesWithDocs(
+          db,
+          family.id,
+          family.notification_settings as Record<string, unknown> | null,
+          trip.id,
+          targetDate,
+        );
       }
 
       const { daysCount, daysLeft } = computeTripDaysMetrics(trip.start_date, trip.end_date);
@@ -766,7 +801,13 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
       let dailyActivities: WebhookActivityItem[] | undefined = undefined;
 
       if (data.event === "daily_schedule") {
-        dailyActivities = await loadDailyActivitiesWithDocs(db, trip.id, targetDate);
+        dailyActivities = await loadDailyActivitiesWithDocs(
+          db,
+          family.id,
+          family.notification_settings as Record<string, unknown> | null,
+          trip.id,
+          targetDate,
+        );
       }
 
       const { daysCount, daysLeft } = computeTripDaysMetrics(trip.start_date, trip.end_date);

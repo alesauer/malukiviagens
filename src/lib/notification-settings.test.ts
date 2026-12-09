@@ -4,7 +4,13 @@ import {
   buildPersonalizedWhatsAppMessage,
   DEFAULT_NOTIFICATION_SETTINGS,
 } from "./notification-settings";
-import { buildShortDocUrl, signShortDocToken, verifyShortDocToken } from "./short-doc-link";
+import {
+  buildShortDocUrl,
+  ensureShortDocLinks,
+  generateShortCode,
+  signShortDocToken,
+  verifyShortDocToken,
+} from "./short-doc-link";
 
 describe("notification-settings", () => {
   it("mergeNotificationSettings handles undefined and null gracefully", () => {
@@ -118,6 +124,25 @@ describe("notification-settings", () => {
     const shortUrl = buildShortDocUrl("http://viagens.gooses.cc", docId);
     expect(shortUrl.startsWith(`http://viagens.gooses.cc/d/${docId}?k=`)).toBe(true);
     expect(shortUrl.length).toBeLessThan(95);
+
+    const code = generateShortCode(7);
+    expect(code).toMatch(/^[A-Za-z0-9]{7}$/);
+
+    const nowSec = 1_700_000_000;
+    const { entries, codeByDocId, changed } = ensureShortDocLinks(
+      [{ code: "OLD1234", docId: "old", exp: nowSec - 10 }],
+      [docId],
+      7 * 24 * 3600,
+      nowSec,
+    );
+    expect(changed).toBe(true);
+    expect(entries).toHaveLength(1);
+    expect(codeByDocId.get(docId)).toHaveLength(7);
+
+    // Reaproveita código existente enquanto válido
+    const reused = ensureShortDocLinks(entries, [docId], 7 * 24 * 3600, nowSec + 60);
+    expect(reused.changed).toBe(false);
+    expect(reused.codeByDocId.get(docId)).toBe(codeByDocId.get(docId));
   });
 
   it("buildPersonalizedWhatsAppMessage formats lembrete_viagem with days left and checklist warning", () => {

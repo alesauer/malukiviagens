@@ -22,13 +22,15 @@ describe("notification-scheduler", () => {
     expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("shouldSendReminderForDay triggers daily for 10 days or less and on configured milestones", () => {
+  it("shouldSendReminderForDay triggers daily from max configured days down to 1", () => {
+    expect(shouldSendReminderForDay(16, [15, 7, 1])).toBe(false);
+    expect(shouldSendReminderForDay(15, [15, 7, 1])).toBe(true);
+    expect(shouldSendReminderForDay(11, [15, 7, 1])).toBe(true);
     expect(shouldSendReminderForDay(10, [15, 7, 1])).toBe(true);
     expect(shouldSendReminderForDay(4, [15, 7, 1])).toBe(true);
     expect(shouldSendReminderForDay(1, [15, 7, 1])).toBe(true);
-    expect(shouldSendReminderForDay(15, [15, 7, 1])).toBe(true);
-    expect(shouldSendReminderForDay(11, [15, 7, 1])).toBe(false);
     expect(shouldSendReminderForDay(0, [15, 7, 1])).toBe(false);
+    expect(shouldSendReminderForDay(5, [])).toBe(false);
   });
 });
 

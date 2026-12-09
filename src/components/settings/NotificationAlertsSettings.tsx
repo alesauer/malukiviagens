@@ -793,7 +793,7 @@ export function NotificationAlertsSettings({
                           </Badge>
                         </div>
                         <p className="text-[11px] text-muted-foreground font-normal">
-                          Contagem regressiva automática nos marcos de antecedência.
+                          Contagem regressiva diária com dicas da IA a partir dos dias selecionados.
                         </p>
                       </div>
                     </div>

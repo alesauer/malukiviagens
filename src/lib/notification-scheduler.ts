@@ -44,12 +44,13 @@ export function calculateDaysDifference(targetDate: string, baseDate: string): n
 
 /**
  * Define se o lembrete deve ser enviado hoje:
- * - Todos os dias durante a contagem regressiva de 10 dias ou menos (1..10)
- * - Ou nos marcos configurados em `days_in_advance` (ex.: 15, 30 dias antes)
+ * - Todos os dias a partir do maior prazo selecionado em `days_in_advance` até 1 dia antes da viagem
+ *   (ex.: se [15, 7, 1] estiver marcado, envia diariamente de 15 até 1 dia restante).
  */
 export function shouldSendReminderForDay(daysLeft: number, daysInAdvance: number[]): boolean {
-  if (daysLeft >= 1 && daysLeft <= 10) return true;
-  return daysInAdvance.includes(daysLeft);
+  if (daysLeft < 1 || daysInAdvance.length === 0) return false;
+  const maxDays = Math.max(...daysInAdvance);
+  return daysLeft <= maxDays;
 }
 
 /**

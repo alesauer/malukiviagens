@@ -44,8 +44,8 @@ export function AddressWithMapsFields({
         if (!silent) {
           toast.success(
             res.exact
-              ? "Link do Google Maps gerado com coordenadas exatas!"
-              : "Link de busca do Google Maps gerado!",
+              ? `Link gerado${res.displayName ? `: ${res.displayName}` : " com coordenadas exatas!"}`
+              : "Local não pinado com precisão no mapa aberto — gerado link de busca direta no Google Maps!",
           );
         }
       }

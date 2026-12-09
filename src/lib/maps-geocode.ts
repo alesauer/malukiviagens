@@ -11,24 +11,62 @@ export type GeocodeResult = {
   displayName?: string;
 };
 
-async function queryNominatim(query: string): Promise<{ lat: string; lon: string; display_name?: string } | null> {
-  const res = await fetch(
-    `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`,
-    {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(6000),
-    },
-  );
-  if (!res.ok) return null;
-  const items = (await res.json()) as Array<{ lat?: string; lon?: string; display_name?: string }>;
-  const first = items?.[0];
-  if (!first?.lat || !first?.lon) return null;
-  return { lat: first.lat, lon: first.lon, ...(first.display_name ? { displayName: first.display_name, display_name: first.display_name } : {}) };
+interface NominatimItem {
+  lat?: string;
+  lon?: string;
+  display_name?: string;
+  boundingbox?: [string, string, string, string]; // [south, north, west, east]
+  class?: string;
+  type?: string;
+}
+
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+function matchesDestinationHint(displayName: string | undefined, hint: string | undefined): boolean {
+  if (!hint) return true;
+  if (!displayName) return false;
+  const hay = normalizeText(displayName);
+  const tokens = normalizeText(hint)
+    .split(/[,/\-—]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3);
+  if (tokens.length === 0) return true;
+  return tokens.some((token) => hay.includes(token));
+}
+
+async function queryNominatimList(
+  query: string,
+  viewbox?: string,
+  limit = 3,
+): Promise<NominatimItem[]> {
+  const params = new URLSearchParams({
+    q: query,
+    format: "json",
+    limit: String(limit),
+  });
+  if (viewbox) {
+    params.set("viewbox", viewbox);
+    params.set("bounded", "1");
+  }
+  const res = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) return [];
+  const items = (await res.json()) as NominatimItem[];
+  return Array.isArray(items) ? items : [];
 }
 
 /**
- * Resolves an address via OpenStreetMap Nominatim (free, no key required) to generate
- * a coordinate-pinned Google Maps link, falling back to a text search URL if unavailable.
+ * Resolves an address via OpenStreetMap Nominatim constrained to the trip destination
+ * (via viewbox + destination validation). When no reliable local coordinate match exists,
+ * safely falls back to a Google Maps text search including the destination.
  */
 export async function geocodeToGoogleMapsUrl(
   address: string,
@@ -37,21 +75,37 @@ export async function geocodeToGoogleMapsUrl(
   const cleanAddress = address.trim();
   if (!cleanAddress) return { url: "", exact: false };
 
-  const cleanHint = destinationHint?.trim();
+  const cleanHint = destinationHint?.trim() || "";
   const hasHint =
-    Boolean(cleanHint) && !cleanAddress.toLowerCase().includes(cleanHint!.toLowerCase());
+    Boolean(cleanHint) && !normalizeText(cleanAddress).includes(normalizeText(cleanHint));
   const primaryQuery = hasHint ? `${cleanAddress}, ${cleanHint}` : cleanAddress;
 
   try {
-    let hit = await queryNominatim(primaryQuery);
-    if (!hit && hasHint) {
-      hit = await queryNominatim(cleanAddress);
+    let viewbox: string | undefined;
+    if (cleanHint) {
+      const cityHits = await queryNominatimList(cleanHint, undefined, 1);
+      const bb = cityHits[0]?.boundingbox;
+      if (bb && bb.length === 4) {
+        // Nominatim viewbox expects: left(west),top(north),right(east),bottom(south)
+        viewbox = `${bb[2]},${bb[1]},${bb[3]},${bb[0]}`;
+      }
     }
-    if (hit) {
+
+    const candidates = viewbox
+      ? await queryNominatimList(cleanAddress, viewbox, 3)
+      : await queryNominatimList(primaryQuery, undefined, 3);
+
+    const validHit = candidates.find(
+      (item) =>
+        Boolean(item.lat && item.lon) &&
+        (!cleanHint || matchesDestinationHint(item.display_name, cleanHint)),
+    );
+
+    if (validHit?.lat && validHit?.lon) {
       return {
-        url: buildGoogleMapsSearchUrl(`${hit.lat},${hit.lon}`),
+        url: buildGoogleMapsSearchUrl(`${validHit.lat},${validHit.lon}`),
         exact: true,
-        ...(hit.display_name ? { displayName: hit.display_name } : {}),
+        ...(validHit.display_name ? { displayName: validHit.display_name } : {}),
       };
     }
   } catch {
@@ -59,7 +113,7 @@ export async function geocodeToGoogleMapsUrl(
   }
 
   return {
-    url: buildGoogleMapsSearchUrl(cleanAddress),
+    url: buildGoogleMapsSearchUrl(primaryQuery),
     exact: false,
   };
 }

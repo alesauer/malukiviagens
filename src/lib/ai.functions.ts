@@ -577,23 +577,103 @@ export interface ReminderActivityInput {
   notes?: string | null;
 }
 
-/** Deterministic fallback tip when AI is unavailable, rotating by daysLeft across planned activities. */
+export const REMINDER_TIP_TOPICS = [
+  {
+    id: "clima",
+    label: "Clima e o que vestir",
+    instruction: "Foque no clima típico do destino nessa época e no que vestir ou levar na mochila (casaco, capa, protetor, calçado).",
+  },
+  {
+    id: "gastronomia",
+    label: "Gastronomia e sabores locais",
+    instruction: "Sugira uma experiência gastronômica, café colonial, prato típico ou parada gostosa perto desse passeio.",
+  },
+  {
+    id: "horarios",
+    label: "Melhor horário e fluxo",
+    instruction: "Indique o melhor período do dia (manhã cedo, fim de tarde) para aproveitar com menos fila e melhor luz.",
+  },
+  {
+    id: "logistica",
+    label: "Deslocamento e estacionamento",
+    instruction: "Dê uma dica prática de transporte, aplicativo, trânsito ou estacionamento para chegar tranquilo até lá.",
+  },
+  {
+    id: "fotos",
+    label: "Ângulo especial e memória",
+    instruction: "Destaque um detalhe visual, mirante ou momento especial para render ótimas fotos em família.",
+  },
+  {
+    id: "familia",
+    label: "Conforto para a família",
+    instruction: "Dê uma dica pensando em ritmo leve com a família, pausas, banheiro, acessibilidade ou lanche.",
+  },
+  {
+    id: "economia",
+    label: "Economia e planejamento",
+    instruction: "Dê uma dica inteligente sobre combos, compra antecipada, meia-entrada ou como evitar gastos extras no local.",
+  },
+  {
+    id: "curiosidade",
+    label: "Curiosidade ou achado próximo",
+    instruction: "Compartilhe uma curiosidade local ou um cantinho pouco óbvio nos arredores para encaixar antes ou depois.",
+  },
+] as const;
+
+export function pickReminderTipFocus(params: {
+  activities?: ReminderActivityInput[] | undefined;
+  daysLeft?: number | undefined;
+  seed?: number | undefined;
+}) {
+  const acts = (params.activities || []).filter((a) => a.title?.trim());
+  const base =
+    params.seed !== undefined
+      ? Math.abs(params.seed)
+      : Math.abs((params.daysLeft ?? 0) * 7 + Math.floor(Date.now() / 1000));
+
+  const topic = REMINDER_TIP_TOPICS[base % REMINDER_TIP_TOPICS.length]!;
+  const activity = acts.length > 0 ? acts[base % acts.length]! : undefined;
+  return { topic, activity };
+}
+
+/** Deterministic fallback tip when AI is unavailable, rotating across topics and activities. */
 export function buildFallbackDestinationTip(params: {
   destination?: string | null | undefined;
   title: string;
   activities?: ReminderActivityInput[] | undefined;
   daysLeft?: number | undefined;
+  seed?: number | undefined;
 }): string {
   const dest = params.destination?.trim() || params.title;
-  const acts = (params.activities || []).filter((a) => a.title?.trim());
-  if (acts.length === 0) {
-    return `Para aproveitar ${dest}, vale revisar a previsão do tempo, separar documentos e confirmar horários dos principais passeios do roteiro.`;
+  const { topic, activity } = pickReminderTipFocus({
+    activities: params.activities,
+    daysLeft: params.daysLeft,
+    seed: params.seed ?? (params.daysLeft !== undefined ? Math.abs(params.daysLeft) : 0),
+  });
+
+  if (!activity) {
+    return `Dica (${topic.label}) para ${dest}: ${topic.instruction}`;
   }
 
-  const idx = Math.abs(params.daysLeft ?? 0) % acts.length;
-  const picked = acts[idx]!;
-  const loc = picked.location?.trim() ? ` (${picked.location.trim()})` : "";
-  return `Sobre o passeio *${picked.title}*${loc} em ${dest}: confirme horários de funcionamento, ingressos antecipados e o melhor horário para ir com tranquilidade.`;
+  const loc = activity.location?.trim() ? ` (${activity.location.trim()})` : "";
+  switch (topic.id) {
+    case "clima":
+      return `Sobre *${activity.title}*${loc} em ${dest}: cheque a previsão do tempo antes de sair e leve camadas extras de roupa para mudanças de temperatura.`;
+    case "gastronomia":
+      return `Ao visitar *${activity.title}*${loc} em ${dest}, vale reservar um tempinho para provar uma especialidade local ou um café típico nos arredores.`;
+    case "horarios":
+      return `Para aproveitar *${activity.title}*${loc} em ${dest} com mais calma, prefira chegar no primeiro horário ou no fim da tarde, evitando os picos de movimento.`;
+    case "logistica":
+      return `Para *${activity.title}*${loc} em ${dest}, planeje o trajeto com antecedência e já salve o ponto de parada ou estacionamento no mapa.`;
+    case "fotos":
+      return `Em *${activity.title}*${loc} (${dest}), aproveite a luz natural da manhã ou do entardecer para registrar fotos especiais em família.`;
+    case "familia":
+      return `No passeio *${activity.title}*${loc} em ${dest}, vá sem pressa, leve água e um lanchinho na mochila para manter o ritmo confortável para todos.`;
+    case "economia":
+      return `Antes de ir a *${activity.title}*${loc} em ${dest}, confira se há ingressos antecipados, combos ou descontos para família.`;
+    default:
+      return `Ao redor de *${activity.title}*${loc} em ${dest}, vale explorar as ruas e atrações vizinhas a pé para descobrir cantinhos fora do óbvio.`;
+  }
 }
 
 /** Generates a daily destination tip based on the trip itinerary using AI with deterministic fallback. */
@@ -645,8 +725,13 @@ export async function generateReminderDestinationTip(params: {
     const daysInfo =
       params.daysLeft !== undefined ? `Faltam ${params.daysLeft} ${params.daysLeft === 1 ? "dia" : "dias"} para a viagem.` : "";
 
-    const focusAct = acts.length > 0 ? acts[Math.abs(params.daysLeft ?? 0) % acts.length] : undefined;
-    const focusHint = focusAct ? `Dê preferência a uma dica relacionada a "${focusAct.title}"${focusAct.location ? ` (${focusAct.location})` : ""} para variar a cada dia.` : "";
+    const { topic, activity: focusAct } = pickReminderTipFocus({
+      activities: acts,
+      daysLeft: params.daysLeft,
+    });
+    const focusHint = focusAct
+      ? `Tema obrigatório de hoje: "${topic.label}" — ${topic.instruction}\nPasseio em foco: "${focusAct.title}"${focusAct.location ? ` (${focusAct.location})` : ""}.`
+      : `Tema obrigatório de hoje: "${topic.label}" — ${topic.instruction}`;
 
     const prompt =
       `Viagem: ${params.trip.title}\n` +
@@ -655,7 +740,7 @@ export async function generateReminderDestinationTip(params: {
       `${daysInfo}\n` +
       `Roteiro planejado:\n${itinerarySummary}\n\n` +
       `${focusHint}\n` +
-      `Escreva UMA dica curta, prática e útil (2 a 3 frases, no máximo 280 caracteres) sobre o destino baseada no roteiro acima, em português do Brasil, pronta para enviar no WhatsApp (sem saudações, sem título e sem listas).`;
+      `Escreva UMA dica curta, criativa, prática e específica (2 a 3 frases, no máximo 280 caracteres) sobre ${dest}, seguindo o tema obrigatório de hoje e evitando repetir dicas genéricas de "confirmar horário de funcionamento". Em português do Brasil, pronta para WhatsApp (sem saudações, sem título e sem listas).`;
 
     if (cfg.activeProvider === "gemini" && cfg.activeKey) {
       const g = await callGeminiGenerateContent({

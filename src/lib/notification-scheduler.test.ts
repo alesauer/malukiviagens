@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateDaysDifference, getTodayDateString, shouldSendReminderForDay } from "./notification-scheduler";
+import { buildFallbackDestinationTip, pickReminderTipFocus } from "./ai.functions";
 
 describe("notification-scheduler", () => {
   it("calculateDaysDifference calculates positive remaining days correctly", () => {
@@ -31,6 +32,24 @@ describe("notification-scheduler", () => {
     expect(shouldSendReminderForDay(1, [15, 7, 1])).toBe(true);
     expect(shouldSendReminderForDay(0, [15, 7, 1])).toBe(false);
     expect(shouldSendReminderForDay(5, [])).toBe(false);
+  });
+
+  it("diversifies reminder tip topics and activities across seeds", () => {
+    const acts = [
+      { title: "Lago Negro", location: "Gramado" },
+      { title: "Mini Mundo", location: "Gramado" },
+      { title: "Snowland", location: "Gramado" },
+    ];
+    const focus1 = pickReminderTipFocus({ activities: acts, daysLeft: 10, seed: 0 });
+    const focus2 = pickReminderTipFocus({ activities: acts, daysLeft: 10, seed: 1 });
+    const focus3 = pickReminderTipFocus({ activities: acts, daysLeft: 10, seed: 2 });
+
+    expect(new Set([focus1.topic.id, focus2.topic.id, focus3.topic.id]).size).toBe(3);
+    expect(new Set([focus1.activity?.title, focus2.activity?.title, focus3.activity?.title]).size).toBe(3);
+
+    const tip1 = buildFallbackDestinationTip({ title: "Gramado", activities: acts, seed: 0 });
+    const tip2 = buildFallbackDestinationTip({ title: "Gramado", activities: acts, seed: 1 });
+    expect(tip1).not.toBe(tip2);
   });
 });
 

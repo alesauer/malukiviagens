@@ -1,6 +1,12 @@
 import type { Row } from "@/lib/trip-data";
 import { CATEGORIES, fmtDate, fmtLongDay, tripDays, tripLength } from "@/lib/format";
 import {
+  getActivityMapsUrl,
+  getActivityOrder,
+  getActivitySiteUrl,
+  normalizeExternalUrl,
+} from "@/lib/itinerary-order";
+import {
   cleanReservationNotes,
   itineraryReservations,
   reservationFields,
@@ -53,42 +59,50 @@ export interface DayTimelineSection {
   entries: DayTimelineEntry[];
 }
 
+const INTERNAL_TAG_RE =
+  /\[(?:ord|ref|maps|doc|site|sem-roteiro|id|tag|kind|day|status|source|hidden)(?::[^\]]*)?\]/gi;
+
 export function extractAccessLink(
   explicitUrl?: string | null,
   notes?: string | null
 ): { url: string; label: string } | null {
-  const candidates = [explicitUrl];
+  const candidates: Array<string | null | undefined> = [explicitUrl];
   if (notes) {
-    const siteMatch = notes.match(/\[site:(https?:\/\/[^\]]+)\]/i);
-    if (siteMatch?.[1]) candidates.push(siteMatch[1]);
-    const rawUrlMatch = notes.match(/https?:\/\/[^\s\]\)]+/i);
-    if (rawUrlMatch?.[0]) candidates.push(rawUrlMatch[0]);
+    const siteUrl = getActivitySiteUrl(notes);
+    if (siteUrl) candidates.push(siteUrl);
+    const mapsUrl = getActivityMapsUrl(notes);
+    if (mapsUrl) candidates.push(mapsUrl);
+    const rawUrlMatches = notes.match(/https?:\/\/[^\s\]\)]+/gi);
+    if (rawUrlMatches) {
+      for (const rawMatch of rawUrlMatches) {
+        candidates.push(rawMatch);
+      }
+    }
   }
 
   for (const raw of candidates) {
-    const url = raw?.trim();
+    const url = normalizeExternalUrl(raw);
     if (!url || !/^https?:\/\//i.test(url)) continue;
     const isMaps = /(maps\.google\.|google\.[^/]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(url);
     if (isMaps) {
       return { url, label: "Abrir mapa" };
     }
     const compact = url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
-    const label = compact.length <= 24 ? compact : "Abrir link";
+    const label = compact.length <= 22 ? compact : "Abrir link";
     return { url, label };
   }
   return null;
 }
 
 /**
- * Remove emojis, tags internas e símbolos fora da faixa Latin-1/Latin Extended-A que a fonte
- * padrão do PDF (Helvetica) não consegue renderizar corretamente.
+ * Remove emojis, tags internas ([ord:N], [ref:...], [site:...], [maps:...], [doc:...], etc.)
+ * e símbolos fora da faixa Latin-1/Latin Extended-A que a fonte padrão do PDF (Helvetica)
+ * não consegue renderizar corretamente.
  */
 export function sanitizePdfText(raw: string | null | undefined): string {
   if (!raw) return "";
   return raw
-    .replace(/\[ref:[^\]]+\]/gi, "")
-    .replace(/\[sem-roteiro\]/gi, "")
-    .replace(/\[site:[^\]]+\]/gi, "")
+    .replace(INTERNAL_TAG_RE, "")
     .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, "")
     .replace(/[\uFE00-\uFE0F\u200D]/g, "")
     .replace(/→/g, "->")
@@ -134,7 +148,7 @@ export function buildDayByDayItinerary(params: {
   const eligibleRes = itineraryReservations(params.reservations);
 
   const days: DayTimelineSection[] = daysList.map((day, idx) => {
-    const entries: DayTimelineEntry[] = [];
+    const entriesWithOrder: Array<{ entry: DayTimelineEntry; order: number | null }> = [];
 
     for (const r of eligibleRes) {
       if (localDayFromIso(r.starts_at) !== day) continue;
@@ -142,46 +156,59 @@ export function buildDayByDayItinerary(params: {
       const time = localTimeFromIso(r.starts_at) || "--:--";
       const detailParts = [
         r.provider ? `${fields.provider ?? "Fornecedor"}: ${r.provider}` : null,
-        r.confirmation_code ? `Cód. ${r.confirmation_code}` : null,
+        r.confirmation_code ? `Cod. ${r.confirmation_code}` : null,
         cleanReservationNotes(r.notes) || null,
       ].filter(Boolean);
 
       const link = extractAccessLink(r.maps_url, r.notes);
 
-      entries.push({
-        time,
-        source: "reserva",
-        kindLabel: fields.tabLabel,
-        title: sanitizePdfText(r.title),
-        location: sanitizePdfText(r.address) || "-",
-        details: sanitizePdfText(detailParts.join(" · ")) || "-",
-        linkUrl: link?.url ?? null,
-        linkLabel: link?.label ?? "-",
-        doneOrPaid: Boolean(r.paid),
+      entriesWithOrder.push({
+        order: null,
+        entry: {
+          time,
+          source: "reserva",
+          kindLabel: fields.tabLabel,
+          title: sanitizePdfText(r.title),
+          location: sanitizePdfText(r.address) || "-",
+          details: sanitizePdfText(detailParts.join(" · ")) || "-",
+          linkUrl: link?.url ?? null,
+          linkLabel: link?.label ?? "-",
+          doneOrPaid: Boolean(r.paid),
+        },
       });
     }
 
     for (const a of params.activities) {
       if (a.date !== day) continue;
       const link = extractAccessLink(null, a.notes);
-      entries.push({
-        time: a.time ? a.time.slice(0, 5) : "--:--",
-        source: "atividade",
-        kindLabel: "Atividade",
-        title: sanitizePdfText(a.title),
-        location: sanitizePdfText(a.location) || "-",
-        details: sanitizePdfText(a.notes) || "-",
-        linkUrl: link?.url ?? null,
-        linkLabel: link?.label ?? "-",
-        doneOrPaid: Boolean(a.done),
+      entriesWithOrder.push({
+        order: getActivityOrder(a.notes),
+        entry: {
+          time: a.time ? a.time.slice(0, 5) : "--:--",
+          source: "atividade",
+          kindLabel: "Atividade",
+          title: sanitizePdfText(a.title),
+          location: sanitizePdfText(a.location) || "-",
+          details: sanitizePdfText(a.notes) || "-",
+          linkUrl: link?.url ?? null,
+          linkLabel: link?.label ?? "-",
+          doneOrPaid: Boolean(a.done),
+        },
       });
     }
 
-    entries.sort((a, b) => {
-      const ta = a.time === "--:--" ? "99:99" : a.time;
-      const tb = b.time === "--:--" ? "99:99" : b.time;
+    entriesWithOrder.sort((a, b) => {
+      if (a.order !== null && b.order !== null && a.order !== b.order) {
+        return a.order - b.order;
+      }
+      if (a.order !== null && b.order === null) return -1;
+      if (a.order === null && b.order !== null) return 1;
+      const ta = a.entry.time === "--:--" ? "99:99" : a.entry.time;
+      const tb = b.entry.time === "--:--" ? "99:99" : b.entry.time;
       return ta.localeCompare(tb);
     });
+
+    const entries = entriesWithOrder.map((item) => item.entry);
 
     return {
       dayNumber: idx + 1,
@@ -357,24 +384,47 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
   };
 
   const drawSectionHeader = (title: string, subtitle?: string) => {
-    ensureSpace(16);
+    ensureSpace(26);
     doc.setFillColor(...BRAND_DARK);
-    doc.rect(margin, y, 2.5, 6, "F");
+    doc.roundedRect(margin, y, 2.8, 6.4, 0.8, 0.8, "F");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(12.5);
     doc.setTextColor(...BRAND_DARK);
-    doc.text(sanitizePdfText(title), margin + 5, y + 4.8);
-    y += 7;
+    doc.text(sanitizePdfText(title), margin + 5.5, y + 4.9);
+    y += 7.2;
     if (subtitle) {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
       doc.setTextColor(...TEXT_MUTED);
-      doc.text(sanitizePdfText(subtitle), margin + 5, y + 2);
+      doc.text(sanitizePdfText(subtitle), margin + 5.5, y + 2);
       y += 5;
     }
     doc.setDrawColor(...BORDER_LIGHT);
     doc.line(margin, y, pageWidth - margin, y);
-    y += 4;
+    y += 4.5;
+  };
+
+  const attachCellLink = (
+    hookData: {
+      section: string;
+      column: { index: number };
+      row: { index: number };
+      cell: { x: number; y: number; width: number; height: number; text: string[] };
+    },
+    targetCol: number,
+    url: string | null | undefined
+  ) => {
+    if (hookData.section !== "body" || hookData.column.index !== targetCol || !url) return;
+    doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
+    const lineCount = Math.max(1, hookData.cell.text.length);
+    if (lineCount === 1 && hookData.cell.text[0] && hookData.cell.text[0] !== "-") {
+      const textWidth = Math.min(hookData.cell.width - 4, doc.getTextWidth(hookData.cell.text[0]));
+      const startX = hookData.cell.x + (hookData.cell.width - textWidth) / 2;
+      const lineY = hookData.cell.y + hookData.cell.height / 2 + 1.8;
+      doc.setDrawColor(...BRAND_DARK);
+      doc.setLineWidth(0.2);
+      doc.line(startX, lineY, startX + textWidth, lineY);
+    }
   };
 
   // -------------------------------------------------------------------------
@@ -415,8 +465,10 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
   y += Math.ceil(kpis.length / cols) * (cardH + cardGap) + 3;
 
   // Viajantes e informações gerais
-  if (data.recipients.length > 0 || data.trip.description || data.trip.photos_url) {
+  const photosLink = extractAccessLink(data.trip.photos_url, null);
+  if (data.recipients.length > 0 || data.trip.description || photosLink) {
     const infoRows: string[][] = [];
+    let albumRowIdx = -1;
     if (data.recipients.length > 0) {
       const names = data.recipients
         .map((r) => (r.phone ? `${r.name} (${r.phone})` : r.name))
@@ -426,20 +478,34 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
     if (data.trip.description?.trim()) {
       infoRows.push(["Observacoes", sanitizePdfText(data.trip.description)]);
     }
-    if (data.trip.photos_url?.trim()) {
-      infoRows.push(["Album de fotos", data.trip.photos_url.trim()]);
+    if (photosLink) {
+      albumRowIdx = infoRows.length;
+      infoRows.push(["Album de fotos", photosLink.label]);
     }
 
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
       theme: "plain",
-      styles: { fontSize: 8.5, cellPadding: 2, textColor: TEXT_DARK },
+      styles: { fontSize: 8.5, cellPadding: 2.2, textColor: TEXT_DARK, overflow: "linebreak" },
       columnStyles: {
         0: { fontStyle: "bold", cellWidth: 32, textColor: BRAND_DARK },
         1: { cellWidth: contentWidth - 32 },
       },
       body: infoRows,
+      didParseCell: (hookData) => {
+        if (hookData.section === "body" && hookData.row.index === albumRowIdx && hookData.column.index === 1) {
+          hookData.cell.styles.textColor = BRAND_DARK;
+          hookData.cell.styles.fontStyle = "bold";
+        }
+      },
+      didDrawCell: (hookData) => {
+        if (hookData.section === "body" && hookData.row.index === albumRowIdx && hookData.column.index === 1 && photosLink) {
+          doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, {
+            url: photosLink.url,
+          });
+        }
+      },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
   }
@@ -460,23 +526,32 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
   );
 
   for (const day of days) {
-    ensureSpace(22);
+    ensureSpace(day.entries.length > 0 ? 28 : 18);
 
-    doc.setFillColor(238, 246, 248);
+    doc.setFillColor(236, 245, 248);
     doc.setDrawColor(...BORDER_LIGHT);
-    doc.roundedRect(margin, y, contentWidth, 7.5, 1.5, 1.5, "FD");
+    doc.roundedRect(margin, y, contentWidth, 8, 1.5, 1.5, "FD");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.5);
     doc.setTextColor(...BRAND_DARK);
-    doc.text(day.heading, margin + 3, y + 5.1);
-    y += 9;
+    doc.text(day.heading, margin + 3.5, y + 5.4);
+
+    const countLabel =
+      day.entries.length === 0
+        ? "Dia livre"
+        : `${day.entries.length} ${day.entries.length === 1 ? "item" : "itens"}`;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text(countLabel, pageWidth - margin - 3.5, y + 5.3, { align: "right" });
+    y += 9.5;
 
     if (day.entries.length === 0) {
       doc.setFont("helvetica", "italic");
       doc.setFontSize(8.5);
       doc.setTextColor(...TEXT_MUTED);
-      doc.text("Dia livre / nenhuma atividade ou reserva programada.", margin + 3, y + 2);
-      y += 6.5;
+      doc.text("Dia livre / nenhuma atividade ou reserva programada.", margin + 3.5, y + 2);
+      y += 7;
       continue;
     }
 
@@ -485,6 +560,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       startY: y,
       margin: { left: margin, right: margin },
       tableWidth: contentWidth,
+      rowPageBreak: "avoid",
       head: [["Hora", "Tipo", "Atividade / Reserva", "Local", "Detalhes", "Link"]],
       body: day.entries.map((entry) => [
         entry.time,
@@ -496,7 +572,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       ]),
       styles: {
         fontSize: 8,
-        cellPadding: 2.2,
+        cellPadding: { top: 2.5, right: 2.2, bottom: 2.5, left: 2.2 },
         textColor: TEXT_DARK,
         overflow: "linebreak",
         lineColor: BORDER_LIGHT,
@@ -511,22 +587,17 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       alternateRowStyles: { fillColor: BG_SOFT },
       columnStyles: {
         0: { cellWidth: 14, halign: "center", fontStyle: "bold" },
-        1: { cellWidth: 23 },
-        2: { cellWidth: 40, fontStyle: "bold" },
-        3: { cellWidth: 33 },
-        4: { cellWidth: 46 },
+        1: { cellWidth: 24 },
+        2: { cellWidth: 42, fontStyle: "bold" },
+        3: { cellWidth: 32 },
+        4: { cellWidth: 44 },
         5: { cellWidth: 26, halign: "center", textColor: BRAND_DARK, fontStyle: "bold" },
       },
       didDrawCell: (hookData) => {
-        if (hookData.section === "body" && hookData.column.index === 5) {
-          const url = dayLinks[hookData.row.index];
-          if (url) {
-            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
-          }
-        }
+        attachCellLink(hookData, 5, dayLinks[hookData.row.index]);
       },
     });
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
   }
 
   if (undatedActivities.length > 0) {
@@ -549,11 +620,12 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       startY: y,
       margin: { left: margin, right: margin },
       tableWidth: contentWidth,
+      rowPageBreak: "avoid",
       head: [["Atividade", "Local", "Observacoes", "Link", "Status"]],
       body: undatedItems.map((i) => i.row),
       styles: {
         fontSize: 8,
-        cellPadding: 2.2,
+        cellPadding: { top: 2.5, right: 2.2, bottom: 2.5, left: 2.2 },
         textColor: TEXT_DARK,
         overflow: "linebreak",
         lineColor: BORDER_LIGHT,
@@ -569,12 +641,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         4: { cellWidth: 20, halign: "center" },
       },
       didDrawCell: (hookData) => {
-        if (hookData.section === "body" && hookData.column.index === 3) {
-          const url = undatedItems[hookData.row.index]?.url;
-          if (url) {
-            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
-          }
-        }
+        attachCellLink(hookData, 3, undatedItems[hookData.row.index]?.url);
       },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
@@ -613,7 +680,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         .filter(Boolean)
         .join("\n");
 
-      const link = extractAccessLink(r.maps_url, cleanNotes);
+      const link = extractAccessLink(r.maps_url, r.notes);
 
       return {
         row: [
@@ -632,11 +699,12 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       startY: y,
       margin: { left: margin, right: margin },
       tableWidth: contentWidth,
+      rowPageBreak: "avoid",
       head: [["Tipo", "Titulo / Fornecedor", "Codigo", "Inicio / Fim", "Endereco / Notas", "Link"]],
       body: reservationItems.map((i) => i.row),
       styles: {
         fontSize: 7.8,
-        cellPadding: 2.2,
+        cellPadding: { top: 2.5, right: 2.2, bottom: 2.5, left: 2.2 },
         textColor: TEXT_DARK,
         overflow: "linebreak",
         lineColor: BORDER_LIGHT,
@@ -653,12 +721,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         5: { cellWidth: 26, halign: "center", textColor: BRAND_DARK, fontStyle: "bold" },
       },
       didDrawCell: (hookData) => {
-        if (hookData.section === "body" && hookData.column.index === 5) {
-          const url = reservationItems[hookData.row.index]?.url;
-          if (url) {
-            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
-          }
-        }
+        attachCellLink(hookData, 5, reservationItems[hookData.row.index]?.url);
       },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
@@ -691,7 +754,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         .filter(Boolean)
         .join("\n");
 
-      const link = extractAccessLink(r.maps_url, cleanNotes);
+      const link = extractAccessLink(r.maps_url, r.notes);
 
       return {
         row: [
@@ -709,11 +772,12 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       startY: y,
       margin: { left: margin, right: margin },
       tableWidth: contentWidth,
+      rowPageBreak: "avoid",
       head: [["Tipo", "Nome / Local", "Data / Horario", "Endereco / Notas", "Link"]],
       body: suggestionItems.map((i) => i.row),
       styles: {
         fontSize: 7.8,
-        cellPadding: 2.2,
+        cellPadding: { top: 2.5, right: 2.2, bottom: 2.5, left: 2.2 },
         textColor: TEXT_DARK,
         overflow: "linebreak",
         lineColor: BORDER_LIGHT,
@@ -729,12 +793,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         4: { cellWidth: 26, halign: "center", textColor: BRAND_DARK, fontStyle: "bold" },
       },
       didDrawCell: (hookData) => {
-        if (hookData.section === "body" && hookData.column.index === 4) {
-          const url = suggestionItems[hookData.row.index]?.url;
-          if (url) {
-            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
-          }
-        }
+        attachCellLink(hookData, 4, suggestionItems[hookData.row.index]?.url);
       },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;

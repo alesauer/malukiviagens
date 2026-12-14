@@ -9,28 +9,40 @@ import {
 import type { Row } from "./trip-data";
 
 describe("trip-pdf helpers", () => {
-  it("sanitizes emojis, internal ref/site tags, and normalizes dashes/arrows for Helvetica PDF rendering", () => {
+  it("sanitizes emojis, internal tags ([ord:N], [ref:...], [site:...], [maps:...], [doc:...]), and normalizes dashes/arrows", () => {
     expect(sanitizePdfText("🇫🇷 Viagem para Paris → Londres — 2026")).toBe(
       "Viagem para Paris -> Londres - 2026"
     );
     expect(
-      sanitizePdfText("Sequencia de massas [ref:30490944-5c8c-4be5-a6e8-edf2f8a07378] [site:https://bit.ly/49IDDbz]")
+      sanitizePdfText(
+        "Sequencia de massas [ord:2] [ref:30490944-5c8c-4be5-a6e8-edf2f8a07378] [site:https://bit.ly/49IDDbz] [maps:https://maps.app.goo.gl/abc] [doc:doc-1] [sem-roteiro]"
+      )
     ).toBe("Sequencia de massas");
     expect(buildPdfFileName("🇧🇷 Férias em Florianópolis 2026")).toBe(
       "roteiro-ferias-em-florianopolis-2026.pdf"
     );
   });
 
-  it("extracts clickable access links from maps_url, [site:...] tags, and raw URLs", () => {
+  it("extracts clickable access links from maps_url, [site:...], [maps:...], and raw URLs", () => {
     expect(extractAccessLink("https://maps.google.com/?q=Gramado", null)).toEqual({
       url: "https://maps.google.com/?q=Gramado",
       label: "Abrir mapa",
     });
     expect(
-      extractAccessLink(null, "Sequencia [ref:abc] [site:https://bit.ly/49IDDbz]")
+      extractAccessLink(null, "Sequencia [ord:1] [ref:abc] [site:https://bit.ly/49IDDbz]")
     ).toEqual({
       url: "https://bit.ly/49IDDbz",
       label: "bit.ly/49IDDbz",
+    });
+    expect(
+      extractAccessLink(null, "Local [maps:https://maps.app.goo.gl/xyz] [ord:2]")
+    ).toEqual({
+      url: "https://maps.app.goo.gl/xyz",
+      label: "Abrir mapa",
+    });
+    expect(extractAccessLink(null, "Site [site:restaurantepasto.com.br]")).toEqual({
+      url: "https://restaurantepasto.com.br",
+      label: "Abrir link",
     });
     expect(extractAccessLink(null, "Sem links aqui")).toBeNull();
   });

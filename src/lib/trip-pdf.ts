@@ -81,6 +81,9 @@ const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
 export function sanitizePdfText(raw: string | null | undefined): string {
   if (!raw) return "";
   return raw
+    .replace(/\[ref:[^\]]+\]/gi, "")
+    .replace(/\[sem-roteiro\]/gi, "")
+    .replace(/\[site:([^\]]+)\]/gi, "Site: $1")
     .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, "")
     .replace(/[\uFE00-\uFE0F\u200D]/g, "")
     .replace(/→/g, "->")
@@ -534,6 +537,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
       head: [["Atividade", "Local", "Observacoes", "Custo Est.", "Status"]],
       body: undatedActivities.map((a) => [
         sanitizePdfText(a.title),
@@ -542,9 +546,23 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         Number(a.estimated_cost || 0) > 0 ? brl(a.estimated_cost) : "-",
         a.done ? "Concluida" : "Pendente",
       ]),
-      styles: { fontSize: 8, cellPadding: 2.2, textColor: TEXT_DARK },
+      styles: {
+        fontSize: 8,
+        cellPadding: 2.2,
+        textColor: TEXT_DARK,
+        overflow: "linebreak",
+        lineColor: BORDER_LIGHT,
+        lineWidth: 0.1,
+      },
       headStyles: { fillColor: BRAND_DARK, textColor: [255, 255, 255], fontSize: 7.5 },
       alternateRowStyles: { fillColor: BG_SOFT },
+      columnStyles: {
+        0: { cellWidth: 42, fontStyle: "bold" },
+        1: { cellWidth: 38 },
+        2: { cellWidth: 60 },
+        3: { cellWidth: 22, halign: "right" },
+        4: { cellWidth: 20, halign: "center" },
+      },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
   }
@@ -645,6 +663,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
       head: [["Data", "Descricao", "Categoria", "Pago por", "Status", "Valor"]],
       body: data.expenses.map((e) => [
         e.spent_on ? fmtDate(e.spent_on, { day: "2-digit", month: "2-digit", year: "numeric" }) : "-",
@@ -654,11 +673,15 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         e.paid ? "Pago" : "Pendente",
         brl(e.amount),
       ]),
-      styles: { fontSize: 8, cellPadding: 2.1, textColor: TEXT_DARK },
+      styles: { fontSize: 8, cellPadding: 2.1, textColor: TEXT_DARK, overflow: "linebreak" },
       headStyles: { fillColor: BRAND_DARK, textColor: [255, 255, 255], fontSize: 7.5 },
       alternateRowStyles: { fillColor: BG_SOFT },
       columnStyles: {
         0: { cellWidth: 22 },
+        1: { cellWidth: 58 },
+        2: { cellWidth: 26 },
+        3: { cellWidth: 30 },
+        4: { cellWidth: 21, halign: "center" },
         5: { cellWidth: 25, halign: "right", fontStyle: "bold" },
       },
     });
@@ -677,6 +700,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
       head: [["Status", "Categoria", "Item", "Responsavel", "Prioridade"]],
       body: data.checklist.map((c) => [
         c.done ? "[OK]" : "[  ]",
@@ -685,12 +709,13 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         sanitizePdfText(c.owner_name) || "Familia",
         c.priority === "high" ? "Alta" : c.priority === "low" ? "Baixa" : "Normal",
       ]),
-      styles: { fontSize: 8, cellPadding: 2, textColor: TEXT_DARK },
+      styles: { fontSize: 8, cellPadding: 2, textColor: TEXT_DARK, overflow: "linebreak" },
       headStyles: { fillColor: BRAND_DARK, textColor: [255, 255, 255], fontSize: 7.5 },
       alternateRowStyles: { fillColor: BG_SOFT },
       columnStyles: {
         0: { cellWidth: 14, halign: "center", fontStyle: "bold" },
         1: { cellWidth: 36 },
+        2: { cellWidth: 82 },
         3: { cellWidth: 28 },
         4: { cellWidth: 22 },
       },
@@ -706,6 +731,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
       head: [["Documento", "Tipo", "Arquivo", "Enviado em"]],
       body: data.documents.map((d) => [
         sanitizePdfText(d.title),
@@ -713,9 +739,15 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
         sanitizePdfText(d.file_name),
         d.created_at ? fmtDate(d.created_at.slice(0, 10), { day: "2-digit", month: "2-digit", year: "numeric" }) : "-",
       ]),
-      styles: { fontSize: 8, cellPadding: 2.1, textColor: TEXT_DARK },
+      styles: { fontSize: 8, cellPadding: 2.1, textColor: TEXT_DARK, overflow: "linebreak" },
       headStyles: { fillColor: BRAND_DARK, textColor: [255, 255, 255], fontSize: 7.5 },
       alternateRowStyles: { fillColor: BG_SOFT },
+      columnStyles: {
+        0: { cellWidth: 54, fontStyle: "bold" },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 74 },
+        3: { cellWidth: 26, halign: "center" },
+      },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
   }
@@ -728,15 +760,21 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
       head: [["Nome", "Telefone", "Observacoes"]],
       body: data.emergencyContacts.map((c) => [
         sanitizePdfText(c.name),
         sanitizePdfText(c.phone),
         sanitizePdfText(c.notes) || "-",
       ]),
-      styles: { fontSize: 8.5, cellPadding: 2.3, textColor: TEXT_DARK },
+      styles: { fontSize: 8.5, cellPadding: 2.3, textColor: TEXT_DARK, overflow: "linebreak" },
       headStyles: { fillColor: [185, 28, 28], textColor: [255, 255, 255], fontSize: 7.5 },
       alternateRowStyles: { fillColor: BG_SOFT },
+      columnStyles: {
+        0: { cellWidth: 54, fontStyle: "bold" },
+        1: { cellWidth: 42 },
+        2: { cellWidth: 86 },
+      },
     });
   }
 

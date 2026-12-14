@@ -8,10 +8,13 @@ import {
 import type { Row } from "./trip-data";
 
 describe("trip-pdf helpers", () => {
-  it("sanitizes emojis and normalizes dashes/arrows for Helvetica PDF rendering", () => {
+  it("sanitizes emojis, internal ref tags, and normalizes dashes/arrows for Helvetica PDF rendering", () => {
     expect(sanitizePdfText("🇫🇷 Viagem para Paris → Londres — 2026")).toBe(
       "Viagem para Paris -> Londres - 2026"
     );
+    expect(
+      sanitizePdfText("Sequencia de massas [ref:30490944-5c8c-4be5-a6e8-edf2f8a07378] [site:https://bit.ly/49IDDbz]")
+    ).toBe("Sequencia de massas Site: https://bit.ly/49IDDbz");
     expect(buildPdfFileName("🇧🇷 Férias em Florianópolis 2026")).toBe(
       "roteiro-ferias-em-florianopolis-2026.pdf"
     );

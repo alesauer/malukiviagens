@@ -361,7 +361,6 @@ function TripPage() {
         recipients: tripRecipients,
         activities,
         reservations,
-        checklist,
         documents,
         emergencyContacts,
       });

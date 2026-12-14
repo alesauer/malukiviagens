@@ -30,7 +30,6 @@ export interface TripPdfData {
   recipients: TripPdfRecipient[];
   activities: Row<"activities">[];
   reservations: Row<"reservations">[];
-  checklist: Row<"checklist_items">[];
   documents: Row<"documents">[];
   emergencyContacts: Row<"emergency_contacts">[];
 }
@@ -53,17 +52,6 @@ export interface DayTimelineSection {
   heading: string;
   entries: DayTimelineEntry[];
 }
-
-const CHECKLIST_KIND_LABELS: Record<string, string> = {
-  antes_viagem: "Antes da viagem",
-  documentos_dinheiro: "Documentos e dinheiro",
-  mala_roupas: "Mala / Roupas",
-  saude: "Saúde e medicamentos",
-  higiene: "Higiene",
-  eletronicos: "Eletrônicos",
-  casa: "Casa antes de sair",
-  dia_viagem: "Dia da viagem",
-};
 
 export function extractAccessLink(
   explicitUrl?: string | null,
@@ -374,17 +362,14 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
   // -------------------------------------------------------------------------
   // 2. Resumo Executivo (KPIs + Viajantes + Observações)
   // -------------------------------------------------------------------------
-  const ckDone = data.checklist.filter((c) => c.done).length;
-
   const kpis = [
     { label: "DURACAO", value: `${daysTotal} ${daysTotal === 1 ? "dia" : "dias"}` },
     { label: "RESERVAS", value: String(data.reservations.length) },
     { label: "ATIVIDADES", value: String(data.activities.length) },
-    { label: "CHECKLIST", value: data.checklist.length ? `${ckDone}/${data.checklist.length}` : "0/0" },
   ];
 
   const cardGap = 3;
-  const cols = 4;
+  const cols = 3;
   const cardW = (contentWidth - cardGap * (cols - 1)) / cols;
   const cardH = 14;
 
@@ -659,42 +644,7 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
   }
 
   // -------------------------------------------------------------------------
-  // 6. Checklist e Malas
-  // -------------------------------------------------------------------------
-  if (data.checklist.length > 0) {
-    drawSectionHeader(
-      "Checklist e Organizacao de Malas",
-      `${ckDone} de ${data.checklist.length} itens concluidos`
-    );
-
-    autoTable(doc, {
-      startY: y,
-      margin: { left: margin, right: margin },
-      tableWidth: contentWidth,
-      head: [["Status", "Categoria", "Item", "Responsavel", "Prioridade"]],
-      body: data.checklist.map((c) => [
-        c.done ? "[OK]" : "[  ]",
-        CHECKLIST_KIND_LABELS[c.kind] ?? c.kind,
-        sanitizePdfText(c.title),
-        sanitizePdfText(c.owner_name) || "Familia",
-        c.priority === "high" ? "Alta" : c.priority === "low" ? "Baixa" : "Normal",
-      ]),
-      styles: { fontSize: 8, cellPadding: 2, textColor: TEXT_DARK, overflow: "linebreak" },
-      headStyles: { fillColor: BRAND_DARK, textColor: [255, 255, 255], fontSize: 7.5 },
-      alternateRowStyles: { fillColor: BG_SOFT },
-      columnStyles: {
-        0: { cellWidth: 14, halign: "center", fontStyle: "bold" },
-        1: { cellWidth: 36 },
-        2: { cellWidth: 82 },
-        3: { cellWidth: 28 },
-        4: { cellWidth: 22 },
-      },
-    });
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
-  }
-
-  // -------------------------------------------------------------------------
-  // 7. Documentos Anexados
+  // 5. Documentos Anexados
   // -------------------------------------------------------------------------
   if (data.documents.length > 0) {
     drawSectionHeader("Documentos da Viagem");

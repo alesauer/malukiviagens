@@ -198,6 +198,24 @@ export function buildDayByDayItinerary(params: {
   return { days, undatedActivities };
 }
 
+export function partitionReservationsForPdf(reservations: Row<"reservations">[]): {
+  confirmed: Row<"reservations">[];
+  suggestions: Row<"reservations">[];
+} {
+  const confirmed: Row<"reservations">[] = [];
+  const suggestions: Row<"reservations">[] = [];
+
+  for (const r of reservations) {
+    if (r.paid || Boolean(r.confirmation_code?.trim())) {
+      confirmed.push(r);
+    } else {
+      suggestions.push(r);
+    }
+  }
+
+  return { confirmed, suggestions };
+}
+
 async function loadImageAsDataUrl(url: string): Promise<{ dataUrl: string; format: "JPEG" | "PNG" } | null> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
@@ -563,15 +581,18 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
   }
 
   // -------------------------------------------------------------------------
-  // 4. Reservas Completas (Voos, Transportes, Hospedagem, Passeios, Seguro)
+  // 4. Reservas Confirmadas e Sugestoes de Passeio e Restaurantes
   // -------------------------------------------------------------------------
-  if (data.reservations.length > 0) {
+  const { confirmed: confirmedReservations, suggestions: pendingSuggestions } =
+    partitionReservationsForPdf(data.reservations);
+
+  if (confirmedReservations.length > 0) {
     drawSectionHeader(
-      "Reservas Confirmadas e Pendentes",
-      "Voos, transportes, hospedagens, restaurantes, ingressos e seguro-viagem"
+      "Reservas Confirmadas",
+      "Voos, transportes, hospedagens, ingressos e seguro-viagem confirmados"
     );
 
-    const reservationItems = data.reservations.map((r) => {
+    const reservationItems = confirmedReservations.map((r) => {
       const fields = reservationFields(r.kind);
       const titleBlock = [
         sanitizePdfText(r.title),
@@ -634,6 +655,82 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       didDrawCell: (hookData) => {
         if (hookData.section === "body" && hookData.column.index === 5) {
           const url = reservationItems[hookData.row.index]?.url;
+          if (url) {
+            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
+          }
+        }
+      },
+    });
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  }
+
+  if (pendingSuggestions.length > 0) {
+    drawSectionHeader(
+      "Sugestoes de Passeio e Restaurantes",
+      "Locais, restaurantes e passeios ainda nao confirmados para aproveitar na viagem"
+    );
+
+    const suggestionItems = pendingSuggestions.map((r) => {
+      const fields = reservationFields(r.kind);
+      const titleBlock = [
+        sanitizePdfText(r.title),
+        r.provider ? sanitizePdfText(r.provider) : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const dateBlock = [
+        r.starts_at ? `${fields.start}: ${fmtIsoDateTime(r.starts_at)}` : null,
+        r.ends_at && fields.end ? `${fields.end}: ${fmtIsoDateTime(r.ends_at)}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const cleanNotes = cleanReservationNotes(r.notes);
+      const notesBlock = [sanitizePdfText(r.address), sanitizePdfText(cleanNotes)]
+        .filter(Boolean)
+        .join("\n");
+
+      const link = extractAccessLink(r.maps_url, cleanNotes);
+
+      return {
+        row: [
+          fields.tabLabel,
+          titleBlock || "-",
+          dateBlock || "-",
+          notesBlock || "-",
+          link?.label ?? "-",
+        ],
+        url: link?.url ?? null,
+      };
+    });
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
+      head: [["Tipo", "Nome / Local", "Data / Horario", "Endereco / Notas", "Link"]],
+      body: suggestionItems.map((i) => i.row),
+      styles: {
+        fontSize: 7.8,
+        cellPadding: 2.2,
+        textColor: TEXT_DARK,
+        overflow: "linebreak",
+        lineColor: BORDER_LIGHT,
+        lineWidth: 0.1,
+      },
+      headStyles: { fillColor: BRAND_ACCENT, textColor: [255, 255, 255], fontSize: 7.5 },
+      alternateRowStyles: { fillColor: BG_SOFT },
+      columnStyles: {
+        0: { cellWidth: 24, fontStyle: "bold" },
+        1: { cellWidth: 44, fontStyle: "bold" },
+        2: { cellWidth: 36 },
+        3: { cellWidth: 52 },
+        4: { cellWidth: 26, halign: "center", textColor: BRAND_DARK, fontStyle: "bold" },
+      },
+      didDrawCell: (hookData) => {
+        if (hookData.section === "body" && hookData.column.index === 4) {
+          const url = suggestionItems[hookData.row.index]?.url;
           if (url) {
             doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
           }

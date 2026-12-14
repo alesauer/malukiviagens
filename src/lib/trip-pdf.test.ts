@@ -3,6 +3,7 @@ import {
   buildDayByDayItinerary,
   buildPdfFileName,
   extractAccessLink,
+  partitionReservationsForPdf,
   sanitizePdfText,
 } from "./trip-pdf";
 import type { Row } from "./trip-data";
@@ -133,5 +134,18 @@ describe("trip-pdf helpers", () => {
     expect(res.days[0]!.entries[2]!.linkUrl).toBe("https://bit.ly/jantar");
     expect(res.days[1]!.entries).toHaveLength(0);
     expect(res.undatedActivities.map((a) => a.title)).toEqual(["Lago Negro (se der tempo)"]);
+  });
+
+  it("separates confirmed reservations from pending tour/restaurant suggestions", () => {
+    const rows = [
+      { id: "1", title: "Voo LATAM", paid: true, confirmation_code: null },
+      { id: "2", title: "Hotel Centro", paid: false, confirmation_code: "RES-999" },
+      { id: "3", title: "Cantina Italiana", paid: false, confirmation_code: null },
+      { id: "4", title: "Passeio de Barco", paid: false, confirmation_code: "   " },
+    ] as unknown as Row<"reservations">[];
+
+    const { confirmed, suggestions } = partitionReservationsForPdf(rows);
+    expect(confirmed.map((r) => r.id)).toEqual(["1", "2"]);
+    expect(suggestions.map((r) => r.id)).toEqual(["3", "4"]);
   });
 });

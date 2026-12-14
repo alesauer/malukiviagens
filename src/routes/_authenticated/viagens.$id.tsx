@@ -1,10 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Briefcase, CalendarCheck, Camera, Check, FileDown, Images, ImagePlus, Loader2, MapPin, Pencil, Plus, RefreshCw, Sparkles, Trash2, MessageSquare, WalletCards } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarCheck, Camera, Check, FileDown, FileText, Images, ImagePlus, Loader2, MapPin, Pencil, Plus, RefreshCw, Sparkles, Trash2, MessageSquare, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -105,6 +105,7 @@ function TripPage() {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
+  const [docsModalOpen, setDocsModalOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -751,17 +752,48 @@ function TripPage() {
               Adicione passeios, reservas, gastos ou lembretes e escolha o que entra na timeline.
             </p>
           </div>
-          {family?.role === "admin" && (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              onClick={() => setAddOpen(true)}
+              variant="outline"
+              onClick={() => setDocsModalOpen(true)}
               className="rounded-full gap-1.5 shadow-soft"
             >
-              <Plus className="size-4" />
-              Adicionar
+              <FileText className="size-4" />
+              <span>Documentos</span>
+              {documents.length > 0 && (
+                <span className="ml-0.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-primary">
+                  {documents.length}
+                </span>
+              )}
             </Button>
-          )}
+            {family?.role === "admin" && (
+              <Button
+                type="button"
+                onClick={() => setAddOpen(true)}
+                className="rounded-full gap-1.5 shadow-soft"
+              >
+                <Plus className="size-4" />
+                Adicionar
+              </Button>
+            )}
+          </div>
         </div>
+
+        <Dialog open={docsModalOpen} onOpenChange={setDocsModalOpen}>
+          <DialogContent className="w-[calc(100vw-1.5rem)] sm:max-w-3xl max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
+            <DialogHeader>
+              <DialogTitle className="font-display text-xl sm:text-2xl flex items-center gap-2">
+                <FileText className="size-5 text-primary" />
+                Documentos da viagem
+              </DialogTitle>
+              <DialogDescription>
+                Todos os arquivos, vouchers, passaportes e comprovantes anexados nesta viagem.
+              </DialogDescription>
+            </DialogHeader>
+            <DocumentsTab tripId={id} familyId={fid} />
+          </DialogContent>
+        </Dialog>
 
         <ItineraryTab
           tripId={id}

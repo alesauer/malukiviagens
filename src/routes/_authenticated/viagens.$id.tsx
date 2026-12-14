@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Briefcase, CalendarCheck, Camera, Check, Images, ImagePlus, Loader2, MapPin, Pencil, Plus, RefreshCw, Sparkles, Trash2, MessageSquare, WalletCards } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarCheck, Camera, Check, FileDown, Images, ImagePlus, Loader2, MapPin, Pencil, Plus, RefreshCw, Sparkles, Trash2, MessageSquare, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -46,6 +46,7 @@ import {
   uploadTripCoverFromUrl,
   type CoverSuggestion,
 } from "@/lib/cover.functions";
+import { generateTripItineraryPdf } from "@/lib/trip-pdf";
 
 export const Route = createFileRoute("/_authenticated/viagens/$id")({
   validateSearch: (search: Record<string, unknown>): { tab?: TripTabId } => ({
@@ -101,6 +102,7 @@ function TripPage() {
   const [coversLoading, setCoversLoading] = useState(false);
   const [selectedCoverUrl, setSelectedCoverUrl] = useState<string | null>(null);
   const [coverSaving, setCoverSaving] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -157,6 +159,7 @@ function TripPage() {
       });
     },
   });
+  const { data: activities = [] } = useTripRows("activities", id);
   const { data: checklist = [] } = useTripRows("checklist_items", id);
   const { data: expenses = [] } = useTripRows("expenses", id);
   const { data: reservations = [] } = useTripRows("reservations", id);
@@ -347,6 +350,30 @@ function TripPage() {
     toast.success("Capa removida");
   }
 
+  async function handleExportPdf() {
+    if (!trip) return;
+    setExportingPdf(true);
+    try {
+      const fileName = await generateTripItineraryPdf({
+        trip,
+        familyName: family?.name,
+        coverUrl: currentCover,
+        recipients: tripRecipients,
+        activities,
+        reservations,
+        expenses,
+        checklist,
+        documents,
+        emergencyContacts,
+      });
+      toast.success(`Roteiro exportado: ${fileName}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao gerar o PDF do roteiro.");
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   async function del() {
     setDeleting(true);
     const { error } = await supabase.from("trips").delete().eq("id", id);
@@ -405,6 +432,18 @@ function TripPage() {
                 {trip.photos_url ? <Pencil className="size-3.5" /> : <><Images className="size-3.5" /> Fotos</>}
               </Button>
             )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={exportingPdf}
+              onClick={handleExportPdf}
+              className="rounded-full min-h-[36px] gap-1.5"
+              title="Gerar roteiro completo da viagem em PDF"
+            >
+              {exportingPdf ? <Loader2 className="size-3.5 animate-spin" /> : <FileDown className="size-3.5" />}
+              <span>{exportingPdf ? "Gerando PDF…" : "Roteiro PDF"}</span>
+            </Button>
             <Button asChild variant="secondary" size="sm" className="rounded-full min-h-[36px]">
               <Link to="/assistente" search={{ trip: trip.id }}><Sparkles className="size-3.5" /> Ideias</Link>
             </Button>

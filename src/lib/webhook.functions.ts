@@ -6,19 +6,36 @@ import { dispatchWhatsAppViaConfig, parseEvolutionEndpoint } from "@/lib/evoluti
 import { normalizeWhatsApp } from "@/lib/phone";
 import { generateReminderDestinationTip } from "@/lib/ai.functions";
 import { getActivityDocIds } from "@/lib/itinerary-order";
-import { buildShortDocUrl, ensureShortDocLinks } from "@/lib/short-doc-link";
+import { buildShortDocUrl, buildShortTripPdfUrl, ensureShortDocLinks } from "@/lib/short-doc-link";
+import { cleanReservationNotes, reservationFields } from "@/lib/reservation-fields";
+import { extractAccessLink } from "@/lib/trip-pdf";
 import { fetchTripWeather, formatDailyWeatherText } from "@/lib/weather";
 import { buildPushNotificationPayload, normalizePushConfig } from "@/lib/push-payload";
 import { sendPushToFamilyMembers } from "@/lib/push.server";
 import {
   buildPersonalizedWhatsAppMessage,
   mergeNotificationSettings,
+  type CheckinReservationInfo,
   type FamilyNotificationSettings,
 } from "@/lib/notification-settings";
 
-export type WebhookEventKind = "test" | "trip_created" | "trip_updated" | "trip_reminder" | "daily_schedule";
+export type WebhookEventKind =
+  | "test"
+  | "trip_created"
+  | "trip_updated"
+  | "trip_reminder"
+  | "daily_schedule"
+  | "trip_pdf_vespera"
+  | "checkin_reminder";
 
-export type WebhookMessageType = "nova_viagem" | "programacao_do_dia" | "lembrete_viagem" | "atualizacao_viagem" | "teste";
+export type WebhookMessageType =
+  | "nova_viagem"
+  | "programacao_do_dia"
+  | "lembrete_viagem"
+  | "atualizacao_viagem"
+  | "roteiro_pdf_vespera"
+  | "alerta_checkin"
+  | "teste";
 
 export interface WebhookControlData {
   type: WebhookMessageType;
@@ -107,6 +124,22 @@ export function getControlDataForEvent(event: WebhookEventKind): WebhookControlD
         category: "viagem",
         target_channel: "all",
       };
+    case "trip_pdf_vespera":
+      return {
+        type: "roteiro_pdf_vespera",
+        action: "trip_pdf_vespera",
+        description: "PDF do Roteiro (Véspera)",
+        category: "roteiro",
+        target_channel: "all",
+      };
+    case "checkin_reminder":
+      return {
+        type: "alerta_checkin",
+        action: "checkin_reminder",
+        description: "Alerta de Check-in (48h antes)",
+        category: "viagem",
+        target_channel: "all",
+      };
     case "test":
     default:
       return {
@@ -132,6 +165,8 @@ export function buildTripWhatsAppMessage({
   destinationTip,
   weatherText,
   changeSummary,
+  tripPdfUrl,
+  checkinItems,
   notificationSettings,
 }: {
   event: WebhookEventKind;
@@ -143,18 +178,28 @@ export function buildTripWhatsAppMessage({
   destinationTip?: string | undefined;
   weatherText?: string | undefined;
   changeSummary?: string | undefined;
+  tripPdfUrl?: string | undefined;
+  checkinItems?: CheckinReservationInfo[] | undefined;
   notificationSettings?: FamilyNotificationSettings | null | undefined;
 }): string {
   if (notificationSettings) {
     const s = mergeNotificationSettings(notificationSettings);
     const eventMap: Record<
       WebhookEventKind,
-      "nova_viagem" | "programacao_do_dia" | "lembrete_viagem" | "atualizacao_viagem" | "teste"
+      | "nova_viagem"
+      | "programacao_do_dia"
+      | "lembrete_viagem"
+      | "atualizacao_viagem"
+      | "roteiro_pdf_vespera"
+      | "alerta_checkin"
+      | "teste"
     > = {
       trip_created: "nova_viagem",
       daily_schedule: "programacao_do_dia",
       trip_reminder: "lembrete_viagem",
       trip_updated: "atualizacao_viagem",
+      trip_pdf_vespera: "roteiro_pdf_vespera",
+      checkin_reminder: "alerta_checkin",
       test: "teste",
     };
 
@@ -177,6 +222,8 @@ export function buildTripWhatsAppMessage({
       destinationTip,
       weatherText,
       changeSummary,
+      tripPdfUrl,
+      checkinItems,
     });
   }
 
@@ -262,6 +309,46 @@ export function buildTripWhatsAppMessage({
       `📅 *Período:* ${periodStr}${daysText}\n\n` +
       `Confira o roteiro e os detalhes atualizados no aplicativo.\n` +
       `🔗 Acesse: https://viagens.gooses.cc`
+    );
+  }
+
+  if (event === "trip_pdf_vespera") {
+    return (
+      `📄 *Roteiro em PDF — ${familyName}*\n\n` +
+      `Amanhã começa a sua viagem! Baixe o roteiro completo em PDF:\n\n` +
+      `🧳 *${trip.title}*\n` +
+      `📍 *Destino:* ${trip.destination || "Não informado"}\n` +
+      `📅 *Período:* ${periodStr}${daysText}\n\n` +
+      (tripPdfUrl ? `📥 *Baixar Roteiro PDF:* ${tripPdfUrl}\n\n` : "") +
+      `🔗 Acesse: https://viagens.gooses.cc`
+    );
+  }
+
+  if (event === "checkin_reminder") {
+    const itemsBlock = (checkinItems || []).length > 0
+      ? "\n\n*Reservas / Check-ins previstos:*\n" +
+        (checkinItems || [])
+          .map((item) => {
+            const details = [
+              item.provider ? `Companhia/Local: ${item.provider}` : null,
+              item.confirmationCode ? `Localizador: *${item.confirmationCode}*` : null,
+              item.startsAtFormatted ? `Horário: ${item.startsAtFormatted}` : null,
+              item.address ? `Endereço: ${item.address}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return `• *${item.kindLabel}:* ${item.title}${details ? ` (${details})` : ""}`;
+          })
+          .join("\n")
+      : "\n\nFaltam *48 horas* para a viagem! Verifique o check-in online das suas reservas no app.";
+
+    return (
+      `🛫 *Hora de fazer o Check-in! — ${familyName}*\n\n` +
+      `🧳 *${trip.title}*\n` +
+      `📍 *Destino:* ${trip.destination || "Não informado"}\n` +
+      `📅 *Início:* ${pad(trip.start_date)}` +
+      itemsBlock +
+      `\n\n🔗 Acesse: https://viagens.gooses.cc`
     );
   }
 
@@ -381,10 +468,65 @@ export const testWebhookConnection = createServerFn({ method: "POST" })
 
 const DispatchWebhookSchema = z.object({
   tripId: z.string().uuid(),
-  event: z.enum(["trip_created", "trip_updated", "trip_reminder", "daily_schedule"]),
+  event: z.enum([
+    "trip_created",
+    "trip_updated",
+    "trip_reminder",
+    "daily_schedule",
+    "trip_pdf_vespera",
+    "checkin_reminder",
+  ]),
   targetDate: z.string().optional(),
   changeSummary: z.string().max(240).optional(),
+  reservationIds: z.array(z.string().uuid()).optional(),
 });
+
+async function loadCheckinReservationsInfo(
+  db: any,
+  tripId: string,
+  reservationIds?: string[],
+): Promise<CheckinReservationInfo[]> {
+  let query = db
+    .from("reservations")
+    .select("id, kind, title, provider, confirmation_code, starts_at, address, maps_url, notes")
+    .eq("trip_id", tripId)
+    .order("starts_at", { ascending: true, nullsFirst: false });
+
+  if (reservationIds && reservationIds.length > 0) {
+    query = query.in("id", reservationIds);
+  } else {
+    query = query.in("kind", ["voo", "hospedagem", "carro", "transporte"]);
+  }
+
+  const { data: rows, error } = await query;
+  if (error || !rows) {
+    return [];
+  }
+
+  return rows.map((r: any) => {
+    const fields = reservationFields(r.kind);
+    const startsAtFormatted = r.starts_at
+      ? new Date(r.starts_at).toLocaleString("pt-BR", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : null;
+    const link = extractAccessLink(r.maps_url, r.notes);
+    return {
+      title: r.title,
+      kindLabel: fields.tabLabel,
+      provider: r.provider,
+      confirmationCode: r.confirmation_code,
+      startsAtFormatted,
+      address: r.address,
+      notes: cleanReservationNotes(r.notes) || null,
+      linkUrl: link?.url ?? null,
+    };
+  });
+}
 
 function computeTripDaysMetrics(startDate: string, endDate: string): { daysCount?: number; daysLeft?: number } {
   try {
@@ -618,11 +760,23 @@ export async function executeTripAlertDispatch(
         console.log(`[Webhook] Alerta de lembrete de viagem desativado nas configurações para ${family.name}`);
         return { ok: false, message: "Alerta de lembrete de viagem está desativado nas configurações." };
       }
+      if (data.event === "trip_pdf_vespera" && famNotif?.roteiro_pdf_vespera?.enabled === false) {
+        console.log(`[Webhook] Alerta de PDF do roteiro na véspera desativado para ${family.name}`);
+        return { ok: false, message: "Alerta de PDF do roteiro (véspera) está desativado nas configurações." };
+      }
+      if (data.event === "checkin_reminder" && famNotif?.alerta_checkin?.enabled === false) {
+        console.log(`[Webhook] Alerta de check-in (48h) desativado para ${family.name}`);
+        return { ok: false, message: "Alerta de check-in (48h antes) está desativado nas configurações." };
+      }
 
       // Se não houver notification_settings específico, valida a lista de eventos legada
       if (!famNotif) {
         const enabledEvents = family.webhook_events || ["trip_created"];
-        const isManualTrigger = data.event === "trip_reminder" || data.event === "daily_schedule";
+        const isManualTrigger =
+          data.event === "trip_reminder" ||
+          data.event === "daily_schedule" ||
+          data.event === "trip_pdf_vespera" ||
+          data.event === "checkin_reminder";
         if (!isManualTrigger && !enabledEvents.includes(data.event)) {
           console.log(`[Webhook] Evento ${data.event} não está habilitado para ${family.name}. Ativos:`, enabledEvents);
           return { ok: false, message: `O evento ${data.event} não está habilitado para envio.` };
@@ -695,14 +849,21 @@ export async function executeTripAlertDispatch(
         days_count: daysCount,
       };
 
-      const [destinationTip, weatherText] = await Promise.all([
+      const [destinationTip, weatherText, checkinItems] = await Promise.all([
         data.event === "trip_reminder"
           ? resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
           : Promise.resolve(undefined),
         data.event === "daily_schedule"
           ? resolveDailyWeatherText(tripData, targetDate)
           : Promise.resolve(undefined),
+        data.event === "checkin_reminder"
+          ? loadCheckinReservationsInfo(db, trip.id, data.reservationIds)
+          : Promise.resolve(undefined),
       ]);
+
+      const appUrl = (process.env["SITE_URL"] || "https://viagens.gooses.cc").replace(/\/+$/, "");
+      const tripPdfUrl =
+        data.event === "trip_pdf_vespera" ? buildShortTripPdfUrl(appUrl, trip.id) : undefined;
 
       // Dados de controle para o n8n
       const control = getControlDataForEvent(data.event);
@@ -717,6 +878,8 @@ export async function executeTripAlertDispatch(
         destinationTip,
         weatherText,
         changeSummary: data.changeSummary,
+        tripPdfUrl,
+        checkinItems,
         notificationSettings: famNotif,
       });
 
@@ -806,7 +969,14 @@ export const dispatchTripWebhook = createServerFn({ method: "POST" })
 
 const SimulateTripAlertSchema = z.object({
   tripId: z.string().uuid(),
-  event: z.enum(["trip_created", "trip_updated", "trip_reminder", "daily_schedule"]),
+  event: z.enum([
+    "trip_created",
+    "trip_updated",
+    "trip_reminder",
+    "daily_schedule",
+    "trip_pdf_vespera",
+    "checkin_reminder",
+  ]),
   recipientUserIds: z.array(z.string().uuid()).min(1, "Selecione pelo menos um membro."),
   targetDate: z.string().optional(),
 });
@@ -897,14 +1067,21 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         days_count: daysCount,
       };
 
-      const [destinationTip, weatherText] = await Promise.all([
+      const [destinationTip, weatherText, checkinItems] = await Promise.all([
         data.event === "trip_reminder"
           ? resolveReminderDestinationTip(db, family.id, tripData, daysLeft)
           : Promise.resolve(undefined),
         data.event === "daily_schedule"
           ? resolveDailyWeatherText(tripData, targetDate)
           : Promise.resolve(undefined),
+        data.event === "checkin_reminder"
+          ? loadCheckinReservationsInfo(db, trip.id)
+          : Promise.resolve(undefined),
       ]);
+
+      const appUrl = (process.env["SITE_URL"] || "https://viagens.gooses.cc").replace(/\/+$/, "");
+      const tripPdfUrl =
+        data.event === "trip_pdf_vespera" ? buildShortTripPdfUrl(appUrl, trip.id) : undefined;
 
       const famNotif = family.notification_settings as unknown as FamilyNotificationSettings | null;
       const control = getControlDataForEvent(data.event);
@@ -918,6 +1095,8 @@ export const simulateTripAlert = createServerFn({ method: "POST" })
         destinationTip,
         weatherText,
         changeSummary: data.changeSummary,
+        tripPdfUrl,
+        checkinItems,
         notificationSettings: famNotif,
       });
 

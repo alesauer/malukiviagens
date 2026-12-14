@@ -57,6 +57,29 @@ export function buildShortDocUrl(baseUrl: string, docId: string, ttlSeconds = 48
   return `${cleanBase}/d/${docId}?k=${token}`;
 }
 
+/**
+ * Gera token assinado para download público temporário do PDF do roteiro da viagem.
+ */
+export function signShortTripPdfToken(tripId: string, ttlSeconds = 72 * 3600, nowMs = Date.now()): string {
+  return signShortDocToken(`pdf:${tripId}`, ttlSeconds, nowMs);
+}
+
+/**
+ * Valida o token assinado para download do PDF do roteiro da viagem.
+ */
+export function verifyShortTripPdfToken(tripId: string, token: string, nowMs = Date.now()): boolean {
+  return verifyShortDocToken(`pdf:${tripId}`, token, nowMs);
+}
+
+/**
+ * Monta a URL curta para download do PDF do roteiro (ex: https://viagens.gooses.cc/r/<tripId>?k=...).
+ */
+export function buildShortTripPdfUrl(baseUrl: string, tripId: string, ttlSeconds = 72 * 3600): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const token = signShortTripPdfToken(tripId, ttlSeconds);
+  return `${cleanBase}/r/${tripId}?k=${token}`;
+}
+
 const SHORT_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 
 export interface ShortDocLinkEntry {

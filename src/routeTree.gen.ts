@@ -17,6 +17,9 @@ import { Route as AuthenticatedAssistenteRouteImport } from './routes/_authentic
 import { Route as AuthenticatedFamiliaRouteImport } from './routes/_authenticated/familia'
 import { Route as AuthenticatedGeralRouteImport } from './routes/_authenticated/geral'
 import { Route as AuthenticatedMeuMundoRouteImport } from './routes/_authenticated/meu-mundo'
+import { Route as DIdRouteImport } from './routes/d.$id'
+import { Route as RIdRouteImport } from './routes/r.$id'
+import { Route as SCodeRouteImport } from './routes/s.$code'
 import { Route as AuthenticatedViagensIndexRouteImport } from './routes/_authenticated/viagens.index'
 import { Route as AuthenticatedViagensIdRouteImport } from './routes/_authenticated/viagens.$id'
 
@@ -59,6 +62,21 @@ const AuthenticatedMeuMundoRoute = AuthenticatedMeuMundoRouteImport.update({
   path: '/meu-mundo',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const DIdRoute = DIdRouteImport.update({
+  id: '/d/$id',
+  path: '/d/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RIdRoute = RIdRouteImport.update({
+  id: '/r/$id',
+  path: '/r/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SCodeRoute = SCodeRouteImport.update({
+  id: '/s/$code',
+  path: '/s/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedViagensIndexRoute =
   AuthenticatedViagensIndexRouteImport.update({
     id: '/viagens/',
@@ -79,6 +97,9 @@ export interface FileRoutesByFullPath {
   '/familia': typeof AuthenticatedFamiliaRoute
   '/geral': typeof AuthenticatedGeralRoute
   '/meu-mundo': typeof AuthenticatedMeuMundoRoute
+  '/d/$id': typeof DIdRoute
+  '/r/$id': typeof RIdRoute
+  '/s/$code': typeof SCodeRoute
   '/viagens/$id': typeof AuthenticatedViagensIdRoute
   '/viagens/': typeof AuthenticatedViagensIndexRoute
 }
@@ -90,6 +111,9 @@ export interface FileRoutesByTo {
   '/familia': typeof AuthenticatedFamiliaRoute
   '/geral': typeof AuthenticatedGeralRoute
   '/meu-mundo': typeof AuthenticatedMeuMundoRoute
+  '/d/$id': typeof DIdRoute
+  '/r/$id': typeof RIdRoute
+  '/s/$code': typeof SCodeRoute
   '/viagens/$id': typeof AuthenticatedViagensIdRoute
   '/viagens': typeof AuthenticatedViagensIndexRoute
 }
@@ -103,6 +127,9 @@ export interface FileRoutesById {
   '/_authenticated/familia': typeof AuthenticatedFamiliaRoute
   '/_authenticated/geral': typeof AuthenticatedGeralRoute
   '/_authenticated/meu-mundo': typeof AuthenticatedMeuMundoRoute
+  '/d/$id': typeof DIdRoute
+  '/r/$id': typeof RIdRoute
+  '/s/$code': typeof SCodeRoute
   '/_authenticated/viagens/$id': typeof AuthenticatedViagensIdRoute
   '/_authenticated/viagens/': typeof AuthenticatedViagensIndexRoute
 }
@@ -116,6 +143,9 @@ export interface FileRouteTypes {
     | '/familia'
     | '/geral'
     | '/meu-mundo'
+    | '/d/$id'
+    | '/r/$id'
+    | '/s/$code'
     | '/viagens/$id'
     | '/viagens/'
   fileRoutesByTo: FileRoutesByTo
@@ -127,6 +157,9 @@ export interface FileRouteTypes {
     | '/familia'
     | '/geral'
     | '/meu-mundo'
+    | '/d/$id'
+    | '/r/$id'
+    | '/s/$code'
     | '/viagens/$id'
     | '/viagens'
   id:
@@ -139,6 +172,9 @@ export interface FileRouteTypes {
     | '/_authenticated/familia'
     | '/_authenticated/geral'
     | '/_authenticated/meu-mundo'
+    | '/d/$id'
+    | '/r/$id'
+    | '/s/$code'
     | '/_authenticated/viagens/$id'
     | '/_authenticated/viagens/'
   fileRoutesById: FileRoutesById
@@ -148,6 +184,9 @@ export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  DIdRoute: typeof DIdRoute
+  RIdRoute: typeof RIdRoute
+  SCodeRoute: typeof SCodeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -208,6 +247,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMeuMundoRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/d/$id': {
+      id: '/d/$id'
+      path: '/d/$id'
+      fullPath: '/d/$id'
+      preLoaderRoute: typeof DIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/r/$id': {
+      id: '/r/$id'
+      path: '/r/$id'
+      fullPath: '/r/$id'
+      preLoaderRoute: typeof RIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/s/$code': {
+      id: '/s/$code'
+      path: '/s/$code'
+      fullPath: '/s/$code'
+      preLoaderRoute: typeof SCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/viagens/': {
       id: '/_authenticated/viagens/'
       path: '/viagens'
@@ -251,6 +311,9 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  DIdRoute: DIdRoute,
+  RIdRoute: RIdRoute,
+  SCodeRoute: SCodeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

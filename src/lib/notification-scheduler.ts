@@ -13,6 +13,8 @@ export interface AutomatedAlertsResult {
   totalTripsChecked: number;
   dailySchedulesSent: number;
   remindersSent: number;
+  pdfVesperaSent?: number;
+  checkinAlertsSent?: number;
   skippedAlreadySent: number;
   errors: string[];
 }
@@ -71,6 +73,8 @@ export async function processAllAutomatedAlerts(
     totalTripsChecked: 0,
     dailySchedulesSent: 0,
     remindersSent: 0,
+    pdfVesperaSent: 0,
+    checkinAlertsSent: 0,
     skippedAlreadySent: 0,
     errors: [],
   };
@@ -213,11 +217,146 @@ export async function processAllAutomatedAlerts(
               }
             }
           }
+
+          // C. Véspera da viagem (1 dia antes) -> Envia link de download do PDF do Roteiro
+          if (daysLeft === 1 && settings.roteiro_pdf_vespera.enabled) {
+            const targetKey = `pdf_vespera_${trip.start_date}`;
+            const { data: alreadySent } = await clientDb
+              .from("notification_history")
+              .select("id")
+              .eq("trip_id", trip.id)
+              .eq("event", "trip_pdf_vespera")
+              .eq("target_key", targetKey)
+              .maybeSingle();
+
+            if (alreadySent) {
+              result.skippedAlreadySent++;
+            } else {
+              try {
+                const dispatchRes = await executeTripAlertDispatch(clientDb, {
+                  tripId: trip.id,
+                  event: "trip_pdf_vespera",
+                });
+                if (dispatchRes.ok) {
+                  await clientDb.from("notification_history").insert({
+                    family_id: family.id,
+                    trip_id: trip.id,
+                    event: "trip_pdf_vespera",
+                    target_key: targetKey,
+                    status: "sent",
+                    details: { title: trip.title, start_date: trip.start_date },
+                  });
+                  result.pdfVesperaSent = (result.pdfVesperaSent || 0) + 1;
+                } else {
+                  result.errors.push(`Viagem ${trip.title}: erro PDF véspera: ${dispatchRes.message}`);
+                }
+              } catch (err: any) {
+                result.errors.push(`Erro ao enviar PDF de ${trip.title}: ${err.message}`);
+              }
+            }
+          }
+        }
+
+        // D. Check-in (48h antes de voos/hospedagens/transportes ou 2 dias antes da viagem)
+        if (settings.alerta_checkin.enabled) {
+          const hoursWindow = settings.alerta_checkin.hours_in_advance || 48;
+          const nowMs = Date.now();
+          const windowMs = hoursWindow * 3600 * 1000;
+
+          const { data: checkinResRows } = await clientDb
+            .from("reservations")
+            .select("id, starts_at, kind, title")
+            .eq("trip_id", trip.id)
+            .in("kind", ["voo", "hospedagem", "carro", "transporte"])
+            .not("starts_at", "is", null);
+
+          const dueReservations = (checkinResRows || []).filter((r: any) => {
+            if (!r.starts_at) return false;
+            const startMs = new Date(r.starts_at).getTime();
+            if (Number.isNaN(startMs)) return false;
+            const diff = startMs - nowMs;
+            return diff > 0 && diff <= windowMs;
+          });
+
+          if (dueReservations.length > 0) {
+            for (const r of dueReservations) {
+              const targetKey = `checkin_48h_${r.id}`;
+              const { data: alreadySent } = await clientDb
+                .from("notification_history")
+                .select("id")
+                .eq("trip_id", trip.id)
+                .eq("event", "checkin_reminder")
+                .eq("target_key", targetKey)
+                .maybeSingle();
+
+              if (alreadySent) {
+                result.skippedAlreadySent++;
+              } else {
+                try {
+                  const dispatchRes = await executeTripAlertDispatch(clientDb, {
+                    tripId: trip.id,
+                    event: "checkin_reminder",
+                    reservationIds: [r.id],
+                  });
+                  if (dispatchRes.ok) {
+                    await clientDb.from("notification_history").insert({
+                      family_id: family.id,
+                      trip_id: trip.id,
+                      event: "checkin_reminder",
+                      target_key: targetKey,
+                      status: "sent",
+                      details: { title: trip.title, reservation_id: r.id, reservation_title: r.title },
+                    });
+                    result.checkinAlertsSent = (result.checkinAlertsSent || 0) + 1;
+                  } else {
+                    result.errors.push(`Viagem ${trip.title}: erro check-in (${r.title}): ${dispatchRes.message}`);
+                  }
+                } catch (err: any) {
+                  result.errors.push(`Erro ao enviar check-in de ${r.title}: ${err.message}`);
+                }
+              }
+            }
+          } else if (isFuture && calculateDaysDifference(trip.start_date, todayStr) === 2) {
+            const targetKey = `checkin_48h_trip_${trip.start_date}`;
+            const { data: alreadySent } = await clientDb
+              .from("notification_history")
+              .select("id")
+              .eq("trip_id", trip.id)
+              .eq("event", "checkin_reminder")
+              .eq("target_key", targetKey)
+              .maybeSingle();
+
+            if (alreadySent) {
+              result.skippedAlreadySent++;
+            } else {
+              try {
+                const dispatchRes = await executeTripAlertDispatch(clientDb, {
+                  tripId: trip.id,
+                  event: "checkin_reminder",
+                });
+                if (dispatchRes.ok) {
+                  await clientDb.from("notification_history").insert({
+                    family_id: family.id,
+                    trip_id: trip.id,
+                    event: "checkin_reminder",
+                    target_key: targetKey,
+                    status: "sent",
+                    details: { title: trip.title, start_date: trip.start_date },
+                  });
+                  result.checkinAlertsSent = (result.checkinAlertsSent || 0) + 1;
+                } else {
+                  result.errors.push(`Viagem ${trip.title}: erro check-in: ${dispatchRes.message}`);
+                }
+              } catch (err: any) {
+                result.errors.push(`Erro ao enviar check-in de ${trip.title}: ${err.message}`);
+              }
+            }
+          }
         }
       }
     }
 
-    result.message = `Rotina automática executada: ${result.dailySchedulesSent} programação(ões) do dia e ${result.remindersSent} lembrete(s) enviados. (${result.skippedAlreadySent} já haviam sido enviados hoje).`;
+    result.message = `Rotina automática executada: ${result.dailySchedulesSent} programação(ões) do dia, ${result.remindersSent} lembrete(s), ${result.pdfVesperaSent || 0} PDF(s) de véspera e ${result.checkinAlertsSent || 0} alerta(s) de check-in enviados. (${result.skippedAlreadySent} já haviam sido enviados).`;
     return result;
   } catch (err: any) {
     result.ok = false;

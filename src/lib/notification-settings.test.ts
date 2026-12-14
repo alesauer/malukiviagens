@@ -6,10 +6,13 @@ import {
 } from "./notification-settings";
 import {
   buildShortDocUrl,
+  buildShortTripPdfUrl,
   ensureShortDocLinks,
   generateShortCode,
   signShortDocToken,
+  signShortTripPdfToken,
   verifyShortDocToken,
+  verifyShortTripPdfToken,
 } from "./short-doc-link";
 import { formatDailyWeatherText } from "./weather";
 
@@ -206,6 +209,82 @@ describe("notification-settings", () => {
     expect(msg).toContain("Tóquio");
     expect(msg).toContain("passaportes");
     expect(msg).toContain("https://viagens.gooses.cc");
+  });
+
+  it("signs and verifies short trip PDF download links", () => {
+    const tripId = "11111111-2222-3333-4444-555555555555";
+    const now = Date.now();
+    const token = signShortTripPdfToken(tripId, 72 * 3600, now);
+
+    expect(verifyShortTripPdfToken(tripId, token, now + 10_000)).toBe(true);
+    expect(verifyShortTripPdfToken("other-trip", token, now + 10_000)).toBe(false);
+    expect(verifyShortDocToken(tripId, token, now + 10_000)).toBe(false);
+    expect(verifyShortTripPdfToken(tripId, token, now + 73 * 3600 * 1000)).toBe(false);
+
+    const url = buildShortTripPdfUrl("https://viagens.gooses.cc/", tripId);
+    expect(url).toMatch(new RegExp(`^https://viagens\\.gooses\\.cc/r/${tripId}\\?k=[a-z0-9]+\\.[a-f0-9]{12}$`));
+  });
+
+  it("formats roteiro_pdf_vespera and alerta_checkin messages with configurable options", () => {
+    const settings = mergeNotificationSettings({
+      roteiro_pdf_vespera: {
+        ...DEFAULT_NOTIFICATION_SETTINGS.roteiro_pdf_vespera,
+        enabled: true,
+      },
+      alerta_checkin: {
+        ...DEFAULT_NOTIFICATION_SETTINGS.alerta_checkin,
+        enabled: true,
+        include_confirmation_code: true,
+        include_provider: true,
+        include_address: false,
+        include_notes: true,
+      },
+    });
+
+    const pdfMsg = buildPersonalizedWhatsAppMessage({
+      event: "roteiro_pdf_vespera",
+      settings,
+      familyName: "Família Maluki",
+      trip: {
+        title: "Gramado em Família",
+        destination: "Gramado, RS",
+        start_date: "2026-12-20",
+        end_date: "2026-12-24",
+      },
+      tripPdfUrl: "https://viagens.gooses.cc/r/abc?k=123.abcdef",
+    });
+
+    expect(pdfMsg).toContain("Baixar Roteiro PDF");
+    expect(pdfMsg).toContain("https://viagens.gooses.cc/r/abc?k=123.abcdef");
+
+    const checkinMsg = buildPersonalizedWhatsAppMessage({
+      event: "alerta_checkin",
+      settings,
+      familyName: "Família Maluki",
+      trip: {
+        title: "Gramado em Família",
+        destination: "Gramado, RS",
+        start_date: "2026-12-20",
+        end_date: "2026-12-24",
+      },
+      checkinItems: [
+        {
+          title: "Voo GRU -> POA",
+          kindLabel: "Voo",
+          provider: "LATAM",
+          confirmationCode: "XYZ789",
+          startsAtFormatted: "20/12/2026 09:00",
+          address: "Terminal 2 GRU",
+          notes: "Apresentar RG",
+        },
+      ],
+    });
+
+    expect(checkinMsg).toContain("Voo GRU -> POA");
+    expect(checkinMsg).toContain("LATAM");
+    expect(checkinMsg).toContain("XYZ789");
+    expect(checkinMsg).toContain("Apresentar RG");
+    expect(checkinMsg).not.toContain("Terminal 2 GRU"); // include_address = false
   });
 });
 

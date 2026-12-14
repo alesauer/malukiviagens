@@ -37,6 +37,36 @@ export interface AtualizacaoViagemAlertSettings {
   custom_suffix: string;
 }
 
+export interface RoteiroPdfVesperaAlertSettings {
+  enabled: boolean;
+  target_channel: "whatsapp" | "email" | "all";
+  custom_prefix: string;
+  custom_suffix: string;
+}
+
+export interface AlertaCheckinAlertSettings {
+  enabled: boolean;
+  target_channel: "whatsapp" | "email" | "all";
+  hours_in_advance: number;
+  include_confirmation_code: boolean;
+  include_provider: boolean;
+  include_address: boolean;
+  include_notes: boolean;
+  custom_prefix: string;
+  custom_suffix: string;
+}
+
+export interface CheckinReservationInfo {
+  title: string;
+  kindLabel: string;
+  provider?: string | null | undefined;
+  confirmationCode?: string | null | undefined;
+  startsAtFormatted?: string | null | undefined;
+  address?: string | null | undefined;
+  notes?: string | null | undefined;
+  linkUrl?: string | null | undefined;
+}
+
 export interface FamilyNotificationSettings {
   general_channel: "whatsapp" | "email" | "all";
   only_trip_members: boolean;
@@ -44,6 +74,8 @@ export interface FamilyNotificationSettings {
   programacao_do_dia: ProgramacaoDoDiaAlertSettings;
   lembrete_viagem: LembreteViagemAlertSettings;
   atualizacao_viagem: AtualizacaoViagemAlertSettings;
+  roteiro_pdf_vespera: RoteiroPdfVesperaAlertSettings;
+  alerta_checkin: AlertaCheckinAlertSettings;
 }
 
 export const DEFAULT_NOTIFICATION_SETTINGS: FamilyNotificationSettings = {
@@ -84,6 +116,23 @@ export const DEFAULT_NOTIFICATION_SETTINGS: FamilyNotificationSettings = {
     custom_prefix: "✏️ *Atenção: uma viagem foi atualizada!*",
     custom_suffix: "Confira o roteiro e os detalhes atualizados no aplicativo.",
   },
+  roteiro_pdf_vespera: {
+    enabled: true,
+    target_channel: "whatsapp",
+    custom_prefix: "📄 *Seu roteiro em PDF está pronto!*",
+    custom_suffix: "✈️ Boa viagem! Salve o PDF no celular para consultar mesmo sem internet.",
+  },
+  alerta_checkin: {
+    enabled: true,
+    target_channel: "whatsapp",
+    hours_in_advance: 48,
+    include_confirmation_code: true,
+    include_provider: true,
+    include_address: true,
+    include_notes: true,
+    custom_prefix: "🛫 *Hora de fazer o Check-in! (faltam 48h)*",
+    custom_suffix: "🪪 Tenha em mãos os documentos dos viajantes e o localizador da reserva.",
+  },
 };
 
 /**
@@ -115,6 +164,14 @@ export function mergeNotificationSettings(
       ...DEFAULT_NOTIFICATION_SETTINGS.atualizacao_viagem,
       ...(saved.atualizacao_viagem || {}),
     },
+    roteiro_pdf_vespera: {
+      ...DEFAULT_NOTIFICATION_SETTINGS.roteiro_pdf_vespera,
+      ...(saved.roteiro_pdf_vespera || {}),
+    },
+    alerta_checkin: {
+      ...DEFAULT_NOTIFICATION_SETTINGS.alerta_checkin,
+      ...(saved.alerta_checkin || {}),
+    },
   };
 }
 
@@ -129,8 +186,17 @@ export function buildPersonalizedWhatsAppMessage({
   destinationTip,
   weatherText,
   changeSummary,
+  tripPdfUrl,
+  checkinItems = [],
 }: {
-  event: "nova_viagem" | "programacao_do_dia" | "lembrete_viagem" | "atualizacao_viagem" | "teste";
+  event:
+    | "nova_viagem"
+    | "programacao_do_dia"
+    | "lembrete_viagem"
+    | "atualizacao_viagem"
+    | "roteiro_pdf_vespera"
+    | "alerta_checkin"
+    | "teste";
   settings: FamilyNotificationSettings;
   familyName: string;
   trip: {
@@ -154,6 +220,8 @@ export function buildPersonalizedWhatsAppMessage({
   destinationTip?: string | undefined;
   weatherText?: string | undefined;
   changeSummary?: string | undefined;
+  tripPdfUrl?: string | undefined;
+  checkinItems?: CheckinReservationInfo[] | undefined;
 }): string {
   const pad = (d: string) => {
     try {
@@ -341,6 +409,90 @@ export function buildPersonalizedWhatsAppMessage({
 
     if (weatherText?.trim()) {
       parts.push("", weatherText.trim());
+    }
+
+    return parts.join("\n");
+  }
+
+  if (event === "roteiro_pdf_vespera") {
+    const s = settings.roteiro_pdf_vespera;
+    const prefix = s.custom_prefix.trim() || `📄 *Roteiro em PDF — ${familyName}*`;
+    const suffix = s.custom_suffix.trim() || "✈️ Boa viagem! Salve o PDF no celular para consultar offline.";
+
+    const parts = [
+      prefix,
+      "",
+      "Amanhã começa a sua viagem! Segue o link para baixar o roteiro completo em PDF:",
+      "",
+      `🧳 *${trip.title}*`,
+      `📍 *Destino:* ${trip.destination || "Não informado"}`,
+      `📅 *Período:* ${periodStr}${daysCount}`,
+    ];
+
+    if (tripPdfUrl?.trim()) {
+      parts.push("", `📥 *Baixar Roteiro PDF:* ${tripPdfUrl.trim()}`);
+    }
+
+    if (suffix) {
+      parts.push("", suffix);
+    }
+
+    if (!parts.join("\n").includes("viagens.gooses.cc")) {
+      parts.push("🔗 Acesse: https://viagens.gooses.cc");
+    }
+
+    return parts.join("\n");
+  }
+
+  if (event === "alerta_checkin") {
+    const s = settings.alerta_checkin;
+    const prefix = s.custom_prefix.trim() || `🛫 *Hora do Check-in! — ${familyName}*`;
+    const suffix = s.custom_suffix.trim() || "🪪 Tenha em mãos os documentos e o localizador da reserva.";
+
+    const parts = [
+      prefix,
+      "",
+      `🧳 *${trip.title}*`,
+      `📍 *Destino:* ${trip.destination || "Não informado"}`,
+      `📅 *Início da viagem:* ${pad(trip.start_date)}`,
+    ];
+
+    if (checkinItems.length > 0) {
+      parts.push("", "*Reservas / Check-ins previstos:*");
+      for (const item of checkinItems) {
+        parts.push(`• *${item.kindLabel}:* ${item.title}`);
+        if (s.include_provider && item.provider) {
+          parts.push(`  🏢 Companhia / Local: ${item.provider}`);
+        }
+        if (s.include_confirmation_code && item.confirmationCode) {
+          parts.push(`  🔑 Localizador / Código: *${item.confirmationCode}*`);
+        }
+        if (item.startsAtFormatted) {
+          parts.push(`  🕒 Horário: ${item.startsAtFormatted}`);
+        }
+        if (s.include_address && item.address) {
+          parts.push(`  📍 Endereço: ${item.address}`);
+        }
+        if (s.include_notes && item.notes) {
+          parts.push(`  📝 Obs.: ${item.notes}`);
+        }
+        if (item.linkUrl) {
+          parts.push(`  🔗 Link: ${item.linkUrl}`);
+        }
+      }
+    } else {
+      parts.push(
+        "",
+        "Faltam *48 horas* para a viagem! Verifique se há check-in online disponível para voos, hospedagens ou transportes no aplicativo."
+      );
+    }
+
+    if (suffix) {
+      parts.push("", suffix);
+    }
+
+    if (!parts.join("\n").includes("viagens.gooses.cc")) {
+      parts.push("🔗 Acesse: https://viagens.gooses.cc");
     }
 
     return parts.join("\n");

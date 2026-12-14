@@ -1,7 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServiceSupabase } from "@/lib/supabase-service";
-import { pruneShortDocLinks, verifyShortDocToken } from "@/lib/short-doc-link";
+import { pruneShortDocLinks, verifyShortDocToken, verifyShortTripPdfToken } from "@/lib/short-doc-link";
+import type { TripPdfData } from "@/lib/trip-pdf";
 
 function toPublicDocUrl(signedUrl: string): string {
   const internalBase = (process.env["SUPABASE_URL"] || "").replace(/\/+$/, "");
@@ -96,4 +97,91 @@ export const resolveShortCodeDocumentUrl = createServerFn({ method: "GET" })
     }
 
     return signDocumentById(matchedDocId);
+  });
+
+const ResolveTripPdfSchema = z.object({
+  id: z.string().uuid(),
+  k: z.string().min(5),
+});
+
+/**
+ * Valida o token assinado (`/r/<tripId>?k=...`) e retorna os dados completos da viagem
+ * para geração e download direto do PDF do roteiro.
+ */
+export const resolveShortTripPdfData = createServerFn({ method: "GET" })
+  .validator((d: unknown) => ResolveTripPdfSchema.parse(d))
+  .handler(async ({ data }): Promise<TripPdfData> => {
+    if (!verifyShortTripPdfToken(data.id, data.k)) {
+      throw new Error("Este link do roteiro em PDF expirou ou é inválido.");
+    }
+
+    const serviceDb = getServiceSupabase();
+    const { data: trip, error: tripErr } = await serviceDb
+      .from("trips")
+      .select("id, family_id, title, main_destination, start_date, end_date, category, status, budget, description, photos_url")
+      .eq("id", data.id)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error("Viagem não encontrada.");
+    }
+
+    const [
+      { data: family },
+      { data: members },
+      { data: activities },
+      { data: reservations },
+      { data: documents },
+      { data: emergencyContacts },
+    ] = await Promise.all([
+      serviceDb.from("families").select("name").eq("id", trip.family_id).maybeSingle(),
+      serviceDb
+        .from("family_members")
+        .select("user_id, role, all_trips_access, allowed_trip_ids")
+        .eq("family_id", trip.family_id),
+      serviceDb.from("activities").select("*").eq("trip_id", trip.id),
+      serviceDb.from("reservations").select("*").eq("trip_id", trip.id),
+      serviceDb.from("documents").select("*").eq("trip_id", trip.id),
+      serviceDb.from("emergency_contacts").select("*").eq("trip_id", trip.id),
+    ]);
+
+    const allowedUserIds = (members || [])
+      .filter((m) => {
+        if (m.role === "admin" || m.all_trips_access !== false) return true;
+        const allowed = Array.isArray(m.allowed_trip_ids) ? m.allowed_trip_ids : [];
+        return allowed.includes(trip.id);
+      })
+      .map((m) => m.user_id);
+
+    const { data: profiles } =
+      allowedUserIds.length > 0
+        ? await serviceDb.from("profiles").select("id, full_name, phone, email").in("id", allowedUserIds)
+        : { data: [] };
+
+    const recipients = (profiles || []).map((p) => ({
+      name: p.full_name || "Viajante",
+      phone: p.phone,
+      email: p.email,
+    }));
+
+    return {
+      trip: {
+        id: trip.id,
+        title: trip.title,
+        main_destination: trip.main_destination,
+        start_date: trip.start_date,
+        end_date: trip.end_date,
+        category: trip.category,
+        status: trip.status,
+        budget: trip.budget,
+        description: trip.description,
+        photos_url: trip.photos_url,
+      },
+      familyName: family?.name ?? undefined,
+      recipients,
+      activities: activities || [],
+      reservations: reservations || [],
+      documents: documents || [],
+      emergencyContacts: emergencyContacts || [],
+    };
   });

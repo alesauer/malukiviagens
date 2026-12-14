@@ -17,6 +17,8 @@ import {
   ChevronRight,
   ShieldCheck,
   Sliders,
+  FileDown,
+  PlaneTakeoff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -99,7 +101,12 @@ export function NotificationAlertsSettings({
   const [runningAuto, setRunningAuto] = useState(false);
   const [autoStatusMessage, setAutoStatusMessage] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<
-    "nova_viagem" | "programacao_do_dia" | "lembrete_viagem" | "atualizacao_viagem"
+    | "nova_viagem"
+    | "programacao_do_dia"
+    | "lembrete_viagem"
+    | "atualizacao_viagem"
+    | "roteiro_pdf_vespera"
+    | "alerta_checkin"
   >("nova_viagem");
   const [testingSend, setTestingSend] = useState(false);
   const [openAccordions, setOpenAccordions] = useState<string[]>([]);
@@ -107,7 +114,12 @@ export function NotificationAlertsSettings({
   // Estados do Simulador de Envio de Alertas
   const [simTripId, setSimTripId] = useState<string>("");
   const [simEvent, setSimEvent] = useState<
-    "trip_created" | "daily_schedule" | "trip_reminder" | "trip_updated"
+    | "trip_created"
+    | "daily_schedule"
+    | "trip_reminder"
+    | "trip_updated"
+    | "trip_pdf_vespera"
+    | "checkin_reminder"
   >("trip_created");
   const [simDate, setSimDate] = useState<string>(() => new Date().toISOString().split("T")[0] || "");
   const [simRecipientIds, setSimRecipientIds] = useState<Set<string>>(new Set());
@@ -264,6 +276,18 @@ export function NotificationAlertsSettings({
       activities: sampleActivities,
       date: "2026-11-21",
       daysLeft: 5,
+      tripPdfUrl: "https://viagens.gooses.cc/r/exemplo?k=token123",
+      checkinItems: [
+        {
+          title: "Voo GRU -> POA (LA3410)",
+          kindLabel: "Voo",
+          provider: "LATAM Airlines",
+          confirmationCode: "X7K9PQ",
+          startsAtFormatted: "20/11/2026 09:30",
+          address: "Aeroporto Internacional de Guarulhos - Terminal 2",
+          notes: "Bagagem de mão incluída",
+        },
+      ],
     });
   }, [previewTab, settings, family?.name]);
 
@@ -969,6 +993,243 @@ export function NotificationAlertsSettings({
                   </div>
                 </AccordionContent>
               </AccordionItem>
+
+              {/* 5. PDF DO ROTEIRO (VÉSPERA) */}
+              <AccordionItem value="roteiro_pdf_vespera" className="border-0 px-4 sm:px-5">
+                <AccordionTrigger
+                  onClick={() => setPreviewTab("roteiro_pdf_vespera")}
+                  className="py-4 hover:no-underline"
+                >
+                  <div className="flex items-center justify-between w-full pr-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex size-9 items-center justify-center rounded-xl bg-teal-500/15 text-teal-600 dark:text-teal-400 shrink-0">
+                        <FileDown className="size-4" />
+                      </div>
+                      <div className="text-left">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-xs sm:text-sm text-foreground">
+                            PDF do Roteiro (Véspera)
+                          </span>
+                          <Badge
+                            variant="secondary"
+                            className={cn(
+                              "text-[10px] px-1.5 py-0 h-4.5 font-normal",
+                              settings.roteiro_pdf_vespera.enabled ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
+                            )}
+                          >
+                            {settings.roteiro_pdf_vespera.enabled ? "1 dia antes" : "Desativado"}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground font-normal">
+                          Envia link para download do roteiro completo em PDF na véspera da viagem.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center pl-2"
+                    >
+                      <Switch
+                        checked={settings.roteiro_pdf_vespera.enabled}
+                        onCheckedChange={(checked) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            roteiro_pdf_vespera: { ...prev.roteiro_pdf_vespera, enabled: checked },
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </AccordionTrigger>
+
+                <AccordionContent className="pt-1 pb-5 space-y-3.5 border-t border-border/40">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-muted-foreground">
+                        Título da Mensagem
+                      </Label>
+                      <Input
+                        value={settings.roteiro_pdf_vespera.custom_prefix}
+                        onChange={(e) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            roteiro_pdf_vespera: { ...prev.roteiro_pdf_vespera, custom_prefix: e.target.value },
+                          }))
+                        }
+                        placeholder="📄 *Seu roteiro em PDF está pronto!*"
+                        className="h-9 rounded-xl text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-muted-foreground">
+                        Rodapé da Mensagem
+                      </Label>
+                      <Input
+                        value={settings.roteiro_pdf_vespera.custom_suffix}
+                        onChange={(e) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            roteiro_pdf_vespera: { ...prev.roteiro_pdf_vespera, custom_suffix: e.target.value },
+                          }))
+                        }
+                        placeholder="✈️ Boa viagem! Salve o PDF no celular."
+                        className="h-9 rounded-xl text-xs"
+                      />
+                    </div>
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+
+              {/* 6. ALERTA DE CHECK-IN (48H ANTES) */}
+              <AccordionItem value="alerta_checkin" className="border-0 px-4 sm:px-5">
+                <AccordionTrigger
+                  onClick={() => setPreviewTab("alerta_checkin")}
+                  className="py-4 hover:no-underline"
+                >
+                  <div className="flex items-center justify-between w-full pr-3">
+                    <div className="flex items-center gap-3">
+                      <div className="flex size-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 shrink-0">
+                        <PlaneTakeoff className="size-4" />
+                      </div>
+                      <div className="text-left">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-xs sm:text-sm text-foreground">
+                            Alerta de Check-in (48h antes)
+                          </span>
+                          <Badge
+                            variant="secondary"
+                            className={cn(
+                              "text-[10px] px-1.5 py-0 h-4.5 font-normal",
+                              settings.alerta_checkin.enabled ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
+                            )}
+                          >
+                            {settings.alerta_checkin.enabled ? "48h antes" : "Desativado"}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground font-normal">
+                          Avisa para fazer o check-in enviando localizador, companhia, horário e endereço.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center pl-2"
+                    >
+                      <Switch
+                        checked={settings.alerta_checkin.enabled}
+                        onCheckedChange={(checked) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            alerta_checkin: { ...prev.alerta_checkin, enabled: checked },
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </AccordionTrigger>
+
+                <AccordionContent className="pt-1 pb-5 space-y-3.5 border-t border-border/40">
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                      <Checkbox
+                        checked={settings.alerta_checkin.include_confirmation_code}
+                        onCheckedChange={(checked) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            alerta_checkin: {
+                              ...prev.alerta_checkin,
+                              include_confirmation_code: Boolean(checked),
+                            },
+                          }))
+                        }
+                      />
+                      Incluir localizador / código
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                      <Checkbox
+                        checked={settings.alerta_checkin.include_provider}
+                        onCheckedChange={(checked) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            alerta_checkin: {
+                              ...prev.alerta_checkin,
+                              include_provider: Boolean(checked),
+                            },
+                          }))
+                        }
+                      />
+                      Incluir companhia / hotel
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                      <Checkbox
+                        checked={settings.alerta_checkin.include_address}
+                        onCheckedChange={(checked) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            alerta_checkin: {
+                              ...prev.alerta_checkin,
+                              include_address: Boolean(checked),
+                            },
+                          }))
+                        }
+                      />
+                      Incluir endereço / aeroporto
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-foreground cursor-pointer">
+                      <Checkbox
+                        checked={settings.alerta_checkin.include_notes}
+                        onCheckedChange={(checked) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            alerta_checkin: {
+                              ...prev.alerta_checkin,
+                              include_notes: Boolean(checked),
+                            },
+                          }))
+                        }
+                      />
+                      Incluir observações
+                    </label>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-muted-foreground">
+                        Título da Mensagem
+                      </Label>
+                      <Input
+                        value={settings.alerta_checkin.custom_prefix}
+                        onChange={(e) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            alerta_checkin: { ...prev.alerta_checkin, custom_prefix: e.target.value },
+                          }))
+                        }
+                        placeholder="🛫 *Hora de fazer o Check-in!*"
+                        className="h-9 rounded-xl text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-semibold text-muted-foreground">
+                        Rodapé da Mensagem
+                      </Label>
+                      <Input
+                        value={settings.alerta_checkin.custom_suffix}
+                        onChange={(e) =>
+                          setSettings((prev) => ({
+                            ...prev,
+                            alerta_checkin: { ...prev.alerta_checkin, custom_suffix: e.target.value },
+                          }))
+                        }
+                        placeholder="🪪 Tenha em mãos os documentos e o localizador."
+                        className="h-9 rounded-xl text-xs"
+                      />
+                    </div>
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
             </Accordion>
           </Card>
         </div>
@@ -1022,7 +1283,15 @@ export function NotificationAlertsSettings({
                   <Select
                     value={simEvent}
                     onValueChange={(v) =>
-                      setSimEvent(v as "trip_created" | "daily_schedule" | "trip_reminder" | "trip_updated")
+                      setSimEvent(
+                        v as
+                          | "trip_created"
+                          | "daily_schedule"
+                          | "trip_reminder"
+                          | "trip_updated"
+                          | "trip_pdf_vespera"
+                          | "checkin_reminder"
+                      )
                     }
                   >
                     <SelectTrigger className="h-9 rounded-xl text-xs">
@@ -1032,6 +1301,8 @@ export function NotificationAlertsSettings({
                       <SelectItem value="trip_created">✈️ Nova viagem cadastrada</SelectItem>
                       <SelectItem value="daily_schedule">📅 Programação do dia</SelectItem>
                       <SelectItem value="trip_reminder">⏰ Lembrete de viagem</SelectItem>
+                      <SelectItem value="trip_pdf_vespera">📄 PDF do roteiro (Véspera)</SelectItem>
+                      <SelectItem value="checkin_reminder">🛫 Alerta de check-in (48h antes)</SelectItem>
                       <SelectItem value="trip_updated">✏️ Atualização de viagem</SelectItem>
                     </SelectContent>
                   </Select>

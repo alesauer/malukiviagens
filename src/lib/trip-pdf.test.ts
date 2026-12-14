@@ -2,22 +2,36 @@ import { describe, expect, it } from "vitest";
 import {
   buildDayByDayItinerary,
   buildPdfFileName,
-  computePdfFinancialSummary,
+  extractAccessLink,
   sanitizePdfText,
 } from "./trip-pdf";
 import type { Row } from "./trip-data";
 
 describe("trip-pdf helpers", () => {
-  it("sanitizes emojis, internal ref tags, and normalizes dashes/arrows for Helvetica PDF rendering", () => {
+  it("sanitizes emojis, internal ref/site tags, and normalizes dashes/arrows for Helvetica PDF rendering", () => {
     expect(sanitizePdfText("🇫🇷 Viagem para Paris → Londres — 2026")).toBe(
       "Viagem para Paris -> Londres - 2026"
     );
     expect(
       sanitizePdfText("Sequencia de massas [ref:30490944-5c8c-4be5-a6e8-edf2f8a07378] [site:https://bit.ly/49IDDbz]")
-    ).toBe("Sequencia de massas Site: https://bit.ly/49IDDbz");
+    ).toBe("Sequencia de massas");
     expect(buildPdfFileName("🇧🇷 Férias em Florianópolis 2026")).toBe(
       "roteiro-ferias-em-florianopolis-2026.pdf"
     );
+  });
+
+  it("extracts clickable access links from maps_url, [site:...] tags, and raw URLs", () => {
+    expect(extractAccessLink("https://maps.google.com/?q=Gramado", null)).toEqual({
+      url: "https://maps.google.com/?q=Gramado",
+      label: "Abrir mapa",
+    });
+    expect(
+      extractAccessLink(null, "Sequencia [ref:abc] [site:https://bit.ly/49IDDbz]")
+    ).toEqual({
+      url: "https://bit.ly/49IDDbz",
+      label: "bit.ly/49IDDbz",
+    });
+    expect(extractAccessLink(null, "Sem links aqui")).toBeNull();
   });
 
   it("organizes reservations and activities chronologically by day and separates undated items", () => {
@@ -31,7 +45,7 @@ describe("trip-pdf helpers", () => {
         time: "20:00:00",
         location: "Rua Coberta",
         estimated_cost: 200,
-        notes: "Reserva às 20h",
+        notes: "Reserva às 20h [site:https://bit.ly/jantar]",
         done: true,
         created_at: "",
       },
@@ -77,7 +91,7 @@ describe("trip-pdf helpers", () => {
         cost: 1500,
         paid: true,
         address: "Aeroporto GRU",
-        maps_url: null,
+        maps_url: "https://maps.google.com/?q=GRU",
         notes: null,
         attachments: [],
         created_at: "",
@@ -115,31 +129,9 @@ describe("trip-pdf helpers", () => {
       "Café Colonial",
       "Jantar no Centro",
     ]);
+    expect(res.days[0]!.entries[0]!.linkLabel).toBe("Abrir mapa");
+    expect(res.days[0]!.entries[2]!.linkUrl).toBe("https://bit.ly/jantar");
     expect(res.days[1]!.entries).toHaveLength(0);
     expect(res.undatedActivities.map((a) => a.title)).toEqual(["Lago Negro (se der tempo)"]);
-  });
-
-  it("computes total budget, paid, pending, and remaining balance accurately", () => {
-    const fin = computePdfFinancialSummary({
-      budget: 5000,
-      reservations: [
-        { cost: 2000, paid: true },
-        { cost: 1000, paid: false },
-      ] as Row<"reservations">[],
-      expenses: [
-        { amount: 500, paid: true },
-        { amount: 250, paid: false },
-      ] as Row<"expenses">[],
-    });
-
-    expect(fin).toEqual({
-      budget: 5000,
-      reservationsTotal: 3000,
-      expensesTotal: 750,
-      totalCost: 3750,
-      totalPaid: 2500,
-      totalPending: 1250,
-      remainingBudget: 1250,
-    });
   });
 });

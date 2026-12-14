@@ -1,5 +1,5 @@
 import type { Row } from "@/lib/trip-data";
-import { CATEGORIES, brl, fmtDate, fmtLongDay, tripDays, tripLength } from "@/lib/format";
+import { CATEGORIES, fmtDate, fmtLongDay, tripDays, tripLength } from "@/lib/format";
 import {
   cleanReservationNotes,
   itineraryReservations,
@@ -30,7 +30,6 @@ export interface TripPdfData {
   recipients: TripPdfRecipient[];
   activities: Row<"activities">[];
   reservations: Row<"reservations">[];
-  expenses: Row<"expenses">[];
   checklist: Row<"checklist_items">[];
   documents: Row<"documents">[];
   emergencyContacts: Row<"emergency_contacts">[];
@@ -43,7 +42,8 @@ export interface DayTimelineEntry {
   title: string;
   location: string;
   details: string;
-  cost: number;
+  linkUrl: string | null;
+  linkLabel: string;
   doneOrPaid: boolean;
 }
 
@@ -65,25 +65,42 @@ const CHECKLIST_KIND_LABELS: Record<string, string> = {
   dia_viagem: "Dia da viagem",
 };
 
-const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
-  alimentacao: "Alimentação",
-  transporte: "Transporte",
-  hospedagem: "Hospedagem",
-  passeios: "Passeios",
-  compras: "Compras",
-  outros: "Outros",
-};
+export function extractAccessLink(
+  explicitUrl?: string | null,
+  notes?: string | null
+): { url: string; label: string } | null {
+  const candidates = [explicitUrl];
+  if (notes) {
+    const siteMatch = notes.match(/\[site:(https?:\/\/[^\]]+)\]/i);
+    if (siteMatch?.[1]) candidates.push(siteMatch[1]);
+    const rawUrlMatch = notes.match(/https?:\/\/[^\s\]\)]+/i);
+    if (rawUrlMatch?.[0]) candidates.push(rawUrlMatch[0]);
+  }
+
+  for (const raw of candidates) {
+    const url = raw?.trim();
+    if (!url || !/^https?:\/\//i.test(url)) continue;
+    const isMaps = /(maps\.google\.|google\.[^/]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(url);
+    if (isMaps) {
+      return { url, label: "Abrir mapa" };
+    }
+    const compact = url.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+    const label = compact.length <= 24 ? compact : "Abrir link";
+    return { url, label };
+  }
+  return null;
+}
 
 /**
- * Remove emojis e símbolos fora da faixa Latin-1/Latin Extended-A que a fonte padrão
- * do PDF (Helvetica) não consegue renderizar corretamente.
+ * Remove emojis, tags internas e símbolos fora da faixa Latin-1/Latin Extended-A que a fonte
+ * padrão do PDF (Helvetica) não consegue renderizar corretamente.
  */
 export function sanitizePdfText(raw: string | null | undefined): string {
   if (!raw) return "";
   return raw
     .replace(/\[ref:[^\]]+\]/gi, "")
     .replace(/\[sem-roteiro\]/gi, "")
-    .replace(/\[site:([^\]]+)\]/gi, "Site: $1")
+    .replace(/\[site:[^\]]+\]/gi, "")
     .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, "")
     .replace(/[\uFE00-\uFE0F\u200D]/g, "")
     .replace(/→/g, "->")
@@ -141,6 +158,8 @@ export function buildDayByDayItinerary(params: {
         cleanReservationNotes(r.notes) || null,
       ].filter(Boolean);
 
+      const link = extractAccessLink(r.maps_url, r.notes);
+
       entries.push({
         time,
         source: "reserva",
@@ -148,13 +167,15 @@ export function buildDayByDayItinerary(params: {
         title: sanitizePdfText(r.title),
         location: sanitizePdfText(r.address) || "-",
         details: sanitizePdfText(detailParts.join(" · ")) || "-",
-        cost: Number(r.cost || 0),
+        linkUrl: link?.url ?? null,
+        linkLabel: link?.label ?? "-",
         doneOrPaid: Boolean(r.paid),
       });
     }
 
     for (const a of params.activities) {
       if (a.date !== day) continue;
+      const link = extractAccessLink(null, a.notes);
       entries.push({
         time: a.time ? a.time.slice(0, 5) : "--:--",
         source: "atividade",
@@ -162,7 +183,8 @@ export function buildDayByDayItinerary(params: {
         title: sanitizePdfText(a.title),
         location: sanitizePdfText(a.location) || "-",
         details: sanitizePdfText(a.notes) || "-",
-        cost: Number(a.estimated_cost || 0),
+        linkUrl: link?.url ?? null,
+        linkLabel: link?.label ?? "-",
         doneOrPaid: Boolean(a.done),
       });
     }
@@ -186,38 +208,6 @@ export function buildDayByDayItinerary(params: {
   );
 
   return { days, undatedActivities };
-}
-
-export function computePdfFinancialSummary(params: {
-  budget: number;
-  reservations: Row<"reservations">[];
-  expenses: Row<"expenses">[];
-}) {
-  const reservationsTotal = params.reservations.reduce((s, r) => s + Number(r.cost || 0), 0);
-  const reservationsPaid = params.reservations
-    .filter((r) => r.paid)
-    .reduce((s, r) => s + Number(r.cost || 0), 0);
-
-  const expensesTotal = params.expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
-  const expensesPaid = params.expenses
-    .filter((e) => e.paid)
-    .reduce((s, e) => s + Number(e.amount || 0), 0);
-
-  const totalCost = reservationsTotal + expensesTotal;
-  const totalPaid = reservationsPaid + expensesPaid;
-  const totalPending = Math.max(0, totalCost - totalPaid);
-  const budget = Number(params.budget || 0);
-  const remainingBudget = budget > 0 ? budget - totalCost : null;
-
-  return {
-    budget,
-    reservationsTotal,
-    expensesTotal,
-    totalCost,
-    totalPaid,
-    totalPending,
-    remainingBudget,
-  };
 }
 
 async function loadImageAsDataUrl(url: string): Promise<{ dataUrl: string; format: "JPEG" | "PNG" } | null> {
@@ -384,24 +374,17 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
   // -------------------------------------------------------------------------
   // 2. Resumo Executivo (KPIs + Viajantes + Observações)
   // -------------------------------------------------------------------------
-  const fin = computePdfFinancialSummary({
-    budget: Number(data.trip.budget || 0),
-    reservations: data.reservations,
-    expenses: data.expenses,
-  });
   const ckDone = data.checklist.filter((c) => c.done).length;
 
   const kpis = [
     { label: "DURACAO", value: `${daysTotal} ${daysTotal === 1 ? "dia" : "dias"}` },
     { label: "RESERVAS", value: String(data.reservations.length) },
     { label: "ATIVIDADES", value: String(data.activities.length) },
-    { label: "ORCAMENTO", value: fin.budget > 0 ? brl(fin.budget) : "Nao definido" },
-    { label: "GASTO PREVISTO", value: brl(fin.totalCost) },
     { label: "CHECKLIST", value: data.checklist.length ? `${ckDone}/${data.checklist.length}` : "0/0" },
   ];
 
   const cardGap = 3;
-  const cols = 3;
+  const cols = 4;
   const cardW = (contentWidth - cardGap * (cols - 1)) / cols;
   const cardH = 14;
 
@@ -494,22 +477,25 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       continue;
     }
 
+    const dayLinks = day.entries.map((entry) => entry.linkUrl);
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
-      head: [["Hora", "Tipo", "Atividade / Reserva", "Local", "Detalhes", "Valor"]],
+      tableWidth: contentWidth,
+      head: [["Hora", "Tipo", "Atividade / Reserva", "Local", "Detalhes", "Link"]],
       body: day.entries.map((entry) => [
         entry.time,
         entry.kindLabel,
         entry.title,
         entry.location,
         entry.details,
-        entry.cost > 0 ? brl(entry.cost) : "-",
+        entry.linkLabel,
       ]),
       styles: {
         fontSize: 8,
         cellPadding: 2.2,
         textColor: TEXT_DARK,
+        overflow: "linebreak",
         lineColor: BORDER_LIGHT,
         lineWidth: 0.1,
       },
@@ -523,10 +509,18 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       columnStyles: {
         0: { cellWidth: 14, halign: "center", fontStyle: "bold" },
         1: { cellWidth: 23 },
-        2: { cellWidth: 42, fontStyle: "bold" },
-        3: { cellWidth: 34 },
-        4: { cellWidth: 47 },
-        5: { cellWidth: 22, halign: "right" },
+        2: { cellWidth: 40, fontStyle: "bold" },
+        3: { cellWidth: 33 },
+        4: { cellWidth: 46 },
+        5: { cellWidth: 26, halign: "center", textColor: BRAND_DARK, fontStyle: "bold" },
+      },
+      didDrawCell: (hookData) => {
+        if (hookData.section === "body" && hookData.column.index === 5) {
+          const url = dayLinks[hookData.row.index];
+          if (url) {
+            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
+          }
+        }
       },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
@@ -534,18 +528,26 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
 
   if (undatedActivities.length > 0) {
     drawSectionHeader("Ideias e Passeios Sem Data Definida");
+    const undatedItems = undatedActivities.map((a) => {
+      const link = extractAccessLink(null, a.notes);
+      return {
+        row: [
+          sanitizePdfText(a.title),
+          sanitizePdfText(a.location) || "-",
+          sanitizePdfText(a.notes) || "-",
+          link?.label ?? "-",
+          a.done ? "Concluida" : "Pendente",
+        ],
+        url: link?.url ?? null,
+      };
+    });
+
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
       tableWidth: contentWidth,
-      head: [["Atividade", "Local", "Observacoes", "Custo Est.", "Status"]],
-      body: undatedActivities.map((a) => [
-        sanitizePdfText(a.title),
-        sanitizePdfText(a.location) || "-",
-        sanitizePdfText(a.notes) || "-",
-        Number(a.estimated_cost || 0) > 0 ? brl(a.estimated_cost) : "-",
-        a.done ? "Concluida" : "Pendente",
-      ]),
+      head: [["Atividade", "Local", "Observacoes", "Link", "Status"]],
+      body: undatedItems.map((i) => i.row),
       styles: {
         fontSize: 8,
         cellPadding: 2.2,
@@ -557,11 +559,19 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       headStyles: { fillColor: BRAND_DARK, textColor: [255, 255, 255], fontSize: 7.5 },
       alternateRowStyles: { fillColor: BG_SOFT },
       columnStyles: {
-        0: { cellWidth: 42, fontStyle: "bold" },
-        1: { cellWidth: 38 },
-        2: { cellWidth: 60 },
-        3: { cellWidth: 22, halign: "right" },
+        0: { cellWidth: 40, fontStyle: "bold" },
+        1: { cellWidth: 36 },
+        2: { cellWidth: 58 },
+        3: { cellWidth: 28, halign: "center", textColor: BRAND_DARK, fontStyle: "bold" },
         4: { cellWidth: 20, halign: "center" },
+      },
+      didDrawCell: (hookData) => {
+        if (hookData.section === "body" && hookData.column.index === 3) {
+          const url = undatedItems[hookData.row.index]?.url;
+          if (url) {
+            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
+          }
+        }
       },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
@@ -576,48 +586,53 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       "Voos, transportes, hospedagens, restaurantes, ingressos e seguro-viagem"
     );
 
-    autoTable(doc, {
-      startY: y,
-      margin: { left: margin, right: margin },
-      head: [["Tipo", "Titulo / Fornecedor", "Codigo", "Inicio / Fim", "Endereco / Notas", "Valor / Status"]],
-      body: data.reservations.map((r) => {
-        const fields = reservationFields(r.kind);
-        const titleBlock = [
-          sanitizePdfText(r.title),
-          r.provider ? sanitizePdfText(r.provider) : null,
-        ]
-          .filter(Boolean)
-          .join("\n");
+    const reservationItems = data.reservations.map((r) => {
+      const fields = reservationFields(r.kind);
+      const titleBlock = [
+        sanitizePdfText(r.title),
+        r.provider ? sanitizePdfText(r.provider) : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
 
-        const dateBlock = [
-          r.starts_at ? `${fields.start}: ${fmtIsoDateTime(r.starts_at)}` : null,
-          r.ends_at && fields.end ? `${fields.end}: ${fmtIsoDateTime(r.ends_at)}` : null,
-        ]
-          .filter(Boolean)
-          .join("\n");
+      const dateBlock = [
+        r.starts_at ? `${fields.start}: ${fmtIsoDateTime(r.starts_at)}` : null,
+        r.ends_at && fields.end ? `${fields.end}: ${fmtIsoDateTime(r.ends_at)}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
 
-        const cleanNotes = cleanReservationNotes(r.notes);
-        const notesBlock = [sanitizePdfText(r.address), sanitizePdfText(cleanNotes)]
-          .filter(Boolean)
-          .join("\n");
+      const cleanNotes = cleanReservationNotes(r.notes);
+      const notesBlock = [sanitizePdfText(r.address), sanitizePdfText(cleanNotes)]
+        .filter(Boolean)
+        .join("\n");
 
-        const costStatus = `${Number(r.cost || 0) > 0 ? brl(r.cost) : "-"}\n${
-          r.paid ? "Pago" : "Pendente"
-        }`;
+      const link = extractAccessLink(r.maps_url, cleanNotes);
 
-        return [
+      return {
+        row: [
           fields.tabLabel,
           titleBlock || "-",
           sanitizePdfText(r.confirmation_code) || "-",
           dateBlock || "-",
           notesBlock || "-",
-          costStatus,
-        ];
-      }),
+          link?.label ?? "-",
+        ],
+        url: link?.url ?? null,
+      };
+    });
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
+      head: [["Tipo", "Titulo / Fornecedor", "Codigo", "Inicio / Fim", "Endereco / Notas", "Link"]],
+      body: reservationItems.map((i) => i.row),
       styles: {
         fontSize: 7.8,
         cellPadding: 2.2,
         textColor: TEXT_DARK,
+        overflow: "linebreak",
         lineColor: BORDER_LIGHT,
         lineWidth: 0.1,
       },
@@ -625,64 +640,19 @@ export async function generateTripItineraryPdf(data: TripPdfData): Promise<strin
       alternateRowStyles: { fillColor: BG_SOFT },
       columnStyles: {
         0: { cellWidth: 22, fontStyle: "bold" },
-        1: { cellWidth: 38 },
+        1: { cellWidth: 36 },
         2: { cellWidth: 21 },
-        3: { cellWidth: 38 },
-        4: { cellWidth: 41 },
-        5: { cellWidth: 22, halign: "right" },
+        3: { cellWidth: 37 },
+        4: { cellWidth: 40 },
+        5: { cellWidth: 26, halign: "center", textColor: BRAND_DARK, fontStyle: "bold" },
       },
-    });
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
-  }
-
-  // -------------------------------------------------------------------------
-  // 5. Financeiro (Resumo + Despesas)
-  // -------------------------------------------------------------------------
-  drawSectionHeader("Resumo Financeiro e Despesas");
-
-  autoTable(doc, {
-    startY: y,
-    margin: { left: margin, right: margin },
-    head: [["Orcamento", "Total Reservas", "Despesas Extras", "Total Geral", "Ja Pago", "A Pagar"]],
-    body: [
-      [
-        fin.budget > 0 ? brl(fin.budget) : "-",
-        brl(fin.reservationsTotal),
-        brl(fin.expensesTotal),
-        brl(fin.totalCost),
-        brl(fin.totalPaid),
-        brl(fin.totalPending),
-      ],
-    ],
-    styles: { fontSize: 8.5, cellPadding: 2.5, halign: "right", fontStyle: "bold", textColor: TEXT_DARK },
-    headStyles: { fillColor: BRAND_ACCENT, textColor: [255, 255, 255], fontSize: 7.5, halign: "right" },
-  });
-  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
-
-  if (data.expenses.length > 0) {
-    autoTable(doc, {
-      startY: y,
-      margin: { left: margin, right: margin },
-      tableWidth: contentWidth,
-      head: [["Data", "Descricao", "Categoria", "Pago por", "Status", "Valor"]],
-      body: data.expenses.map((e) => [
-        e.spent_on ? fmtDate(e.spent_on, { day: "2-digit", month: "2-digit", year: "numeric" }) : "-",
-        sanitizePdfText(e.description),
-        EXPENSE_CATEGORY_LABELS[e.category] ?? e.category,
-        sanitizePdfText(e.paid_by) || "-",
-        e.paid ? "Pago" : "Pendente",
-        brl(e.amount),
-      ]),
-      styles: { fontSize: 8, cellPadding: 2.1, textColor: TEXT_DARK, overflow: "linebreak" },
-      headStyles: { fillColor: BRAND_DARK, textColor: [255, 255, 255], fontSize: 7.5 },
-      alternateRowStyles: { fillColor: BG_SOFT },
-      columnStyles: {
-        0: { cellWidth: 22 },
-        1: { cellWidth: 58 },
-        2: { cellWidth: 26 },
-        3: { cellWidth: 30 },
-        4: { cellWidth: 21, halign: "center" },
-        5: { cellWidth: 25, halign: "right", fontStyle: "bold" },
+      didDrawCell: (hookData) => {
+        if (hookData.section === "body" && hookData.column.index === 5) {
+          const url = reservationItems[hookData.row.index]?.url;
+          if (url) {
+            doc.link(hookData.cell.x, hookData.cell.y, hookData.cell.width, hookData.cell.height, { url });
+          }
+        }
       },
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
